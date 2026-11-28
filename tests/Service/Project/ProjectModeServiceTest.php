@@ -94,4 +94,24 @@ final class ProjectModeServiceTest extends UbixConcreteClassOrEnumTestCase imple
 
         $this->assertSame(['g/a', 'g/b'], (new ProjectModeService($this->createStub(Logger::class), $reader))->enrolledPaths());
     }
+
+    /**
+     * Each project's triage branches, and dev and staging for a project with no row
+     *
+     * @return void
+     */
+    public function testTriageBranches(): void
+    {
+        $trunk  = new Project('g/a', ProjectMode::Propose, triageBranches: ['main']);
+        $reader = $this->createStub(ProjectReader::class);
+        $reader->method('getByPath')->willReturnCallback(static function (string $path) use ($trunk): ?Project {
+            return $path === 'g/a' ? $trunk : null;
+        });
+        $reader->method('getEnrolled')->willReturn([$trunk, new Project('g/b', ProjectMode::Push)]);
+        $modes = new ProjectModeService($this->createStub(Logger::class), $reader);
+
+        $this->assertSame(['main'], $modes->triageBranches('g/a'));
+        $this->assertSame(['dev', 'staging'], $modes->triageBranches('g/none'));
+        $this->assertSame(['g/a' => ['main'], 'g/b' => ['dev', 'staging']], $modes->enrolledTriageBranches());
+    }
 }

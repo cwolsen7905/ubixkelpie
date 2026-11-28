@@ -76,7 +76,8 @@ final class SweepRunService
             $this->settings->botUsername,
             $this->settings->skipAuthors,
             $projects,
-            skipBranches: $this->settings->skipBranches,
+            skipBranches:   $this->settings->skipBranches,
+            triageBranches: $this->modes->enrolledTriageBranches(),
         );
 
         $writer = $this->gitlab->writer();

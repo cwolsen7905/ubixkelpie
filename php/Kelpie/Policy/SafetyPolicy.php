@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kelpie\Policy;
 
 use Kelpie\DataTransferObject\FixProposal;
+use Kelpie\DataTransferObject\Project;
 use Kelpie\DataTransferObject\TriageVerdict;
 use Kelpie\Enum\TriageClass;
 use Psr\Log\LoggerInterface as Logger;
@@ -26,11 +27,6 @@ final class SafetyPolicy
     private const int MAX_ATTEMPTS_PER_THREAD = 2;
 
     private const int MAX_FIX_COMMITS_PER_MR = 3;
-
-    /**
-     * Branches the bot may push to
-     */
-    private const array TARGET_BRANCHES = ['dev', 'staging'];
 
     /**
      * Paths a fix must never touch, matched against the repo-relative path
@@ -60,10 +56,12 @@ final class SafetyPolicy
     /**
      * Constructor
      *
-     * @param Logger $logger Logger
+     * @param Logger   $logger         Logger
+     * @param string[] $targetBranches The MR target branches a fix may be made for: the project's triage branches
      */
     public function __construct(
         private readonly Logger $logger,
+        private readonly array $targetBranches = Project::DEFAULT_TRIAGE_BRANCHES,
     ) {
     }
 
@@ -144,7 +142,7 @@ final class SafetyPolicy
 
         if ($proposal->draft) {
             $violation = 'the merge request is a draft';
-        } elseif (!in_array($proposal->targetBranch, self::TARGET_BRANCHES, true)) {
+        } elseif (!in_array($proposal->targetBranch, $this->targetBranches, true)) {
             $violation = 'the target branch `' . $proposal->targetBranch . '` is not allowed';
         } elseif ($proposal->threadAttempts >= self::MAX_ATTEMPTS_PER_THREAD) {
             $violation = 'the thread has used its ' . self::MAX_ATTEMPTS_PER_THREAD . ' fix attempts';

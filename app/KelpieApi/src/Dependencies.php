@@ -99,6 +99,10 @@ return static function (): Container {
     $enrolled = factory(static function (ProjectModeService $modes): array {
         return $modes->enrolledPaths();
     });
+    // Each enrolled project's own MR target branches; a project that sets none triages dev and staging.
+    $triageBranches = factory(static function (ProjectModeService $modes): array {
+        return $modes->enrolledTriageBranches();
+    });
 
     $container = new ContainerBuilder();
     $container->addDefinitions([
@@ -136,7 +140,8 @@ return static function (): Container {
             ->constructorParameter('skipAuthors', $envList('KELPIE_SKIP_AUTHORS'))
             ->constructorParameter('projects', $enrolled)
             ->constructorParameter('skipBranches', $envList('KELPIE_SKIP_BRANCH_PREFIXES'))
-            ->constructorParameter('reviewJobs', $envList('KELPIE_REVIEW_JOBS', EventFilter::REVIEW_JOBS)),
+            ->constructorParameter('reviewJobs', $envList('KELPIE_REVIEW_JOBS', EventFilter::REVIEW_JOBS))
+            ->constructorParameter('triageBranches', $triageBranches),
         // Issue intake (design sections 2 and 6): classify, and put a 👀 on an accepted issue. The gate label's actor is
         // verified through the API with the bot token, GET only; off unless KELPIE_AUTOFIX_ENABLED is set.
         BotHttpClient::class                  => autowire()

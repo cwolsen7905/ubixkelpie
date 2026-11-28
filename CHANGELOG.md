@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Each project chooses which target branches Kelpie triages.** Kelpie only ever triaged merge requests into `dev`
+  or `staging`, so a repository that merges straight to `main` (and releases by tag) got the AI review but no
+  triage, no proposals and no fixes. `projects.triage_branches` (new column, a JSON list such as `["main"]`) now
+  sets the list per project; NULL keeps `dev` and `staging`, so every project enrolled today behaves as before. The
+  list is read wherever the old one was: the webhook and the sweep skip an MR into any other branch, and the safety
+  check on a proposed fix refuses one. Nothing else changes: drafts, forks and Shepherd's branches are still
+  skipped, and Kelpie still pushes only to the merge request's own branch, never to `main`, `dev` or `staging`.
+  Not settable through the settings API yet; set the column directly.
+
 - **A `Fixed:` reply names the whole commit.** After a 👍 or a push round, Kelpie's reply on the thread showed the first
   12 characters of the commit. It now shows the full sha (still linked to the commit), so the reply can be matched to
   the merge request's commit list, `git log` or a pipeline by any part of the hash. The commit itself still carries a

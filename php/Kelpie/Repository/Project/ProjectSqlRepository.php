@@ -27,7 +27,7 @@ final class ProjectSqlRepository implements ProjectReader, ProjectWriter
 {
     private const string COLUMNS = 'path, mode, gate_command, protected_paths, triage_model, review_model,
         max_issues_per_day, max_issues_per_author_day, max_cost_usd_day, max_fix_commits_per_mr,
-        max_cost_usd_day_hard, max_issues_per_day_hard, max_issues_per_author_day_hard';
+        max_cost_usd_day_hard, max_issues_per_day_hard, max_issues_per_author_day_hard, triage_branches';
 
     /**
      * The columns a settings patch may write; `path`, `gate_command` and `protected_paths` are not among them
@@ -172,6 +172,7 @@ final class ProjectSqlRepository implements ProjectReader, ProjectWriter
             maxCostUsdDayHard:         $this->nullableString($row['max_cost_usd_day_hard']),
             maxIssuesPerDayHard:       $row['max_issues_per_day_hard'] === null ? null : (int) $row['max_issues_per_day_hard'],
             maxIssuesPerAuthorDayHard: $row['max_issues_per_author_day_hard'] === null ? null : (int) $row['max_issues_per_author_day_hard'],
+            triageBranches:            $this->branches($row['triage_branches'] ?? null, $path),
         );
     }
 
@@ -186,6 +187,28 @@ final class ProjectSqlRepository implements ProjectReader, ProjectWriter
     }
 
     /**
+     * @param bool|int|float|string|null $json The JSON column: a list of branch names, or NULL
+     * @param string                     $path The project, for the log
+     *
+     * @return string[] NULL gives the default; unreadable JSON or an empty list gives the default and a warning
+     */
+    private function branches(bool|int|float|string|null $json, string $path): array
+    {
+        if ($json === null || $json === '') {
+            return Project::DEFAULT_TRIAGE_BRANCHES;
+        }
+
+        $branches = $this->stringList($json, $path, 'Triage branches');
+        if ($branches === []) {
+            $this->logger->warning('Triage branches are empty or unreadable, the default is used', ['project' => $path]);
+
+            return Project::DEFAULT_TRIAGE_BRANCHES;
+        }
+
+        return $branches;
+    }
+
+    /**
      * @param bool|int|float|string|null $json The JSON column: a list of globs, or NULL
      * @param string                     $path The project, for the log
      *
@@ -197,20 +220,34 @@ final class ProjectSqlRepository implements ProjectReader, ProjectWriter
             return [];
         }
 
+        return $this->stringList($json, $path, 'Protected paths');
+    }
+
+    /**
+     * @param bool|int|float|string $json  A JSON column that should hold a list of strings
+     * @param string                $path  The project, for the log
+     * @param string                $label What the column holds, for the log
+     *
+     * @return string[] The strings in it; unreadable JSON gives none and a warning
+     */
+    private function stringList(bool|int|float|string $json, string $path, string $label): array
+    {
         try {
             $decoded = $this->jsonService->decode((string) $json);
         } catch (DtoException $e) {
-            $this->logger->warning('Protected paths are not valid JSON, ignored', ['project' => $path, 'error' => $e->getMessage()]);
+            $this->logger->warning($label . ' are not valid JSON, ignored', ['project' => $path, 'error' => $e->getMessage()]);
 
             return [];
         }
 
         if (!array_is_list($decoded)) {
-            $this->logger->warning('Protected paths are not a JSON list of strings, ignored', ['project' => $path]);
+            $this->logger->warning($label . ' are not a JSON list of strings, ignored', ['project' => $path]);
 
             return [];
         }
 
-        return array_values(array_filter($decoded, 'is_string'));
+        return array_values(array_filter($decoded, static function (mixed $value): bool {
+            return is_string($value) && $value !== '';
+        }));
     }
 }

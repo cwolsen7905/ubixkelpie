@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kelpie\Service\Project;
 
+use Kelpie\DataTransferObject\Project;
 use Kelpie\Enum\ProjectMode;
 use Kelpie\Repository\Project\ProjectReaderInterface as ProjectReader;
 use Psr\Log\LoggerInterface as Logger;
@@ -65,6 +66,29 @@ final class ProjectModeService
     public function gateCommand(string $path): ?string
     {
         return $this->projects->getByPath($path)?->gateCommand;
+    }
+
+    /**
+     * @param string $path The project path with namespace
+     *
+     * @return string[] The MR target branches triaged in the project; the default for no row
+     */
+    public function triageBranches(string $path): array
+    {
+        return $this->projects->getByPath($path)->triageBranches ?? Project::DEFAULT_TRIAGE_BRANCHES;
+    }
+
+    /**
+     * @return array<string, string[]> Project path => the MR target branches triaged there, for every project not off
+     */
+    public function enrolledTriageBranches(): array
+    {
+        $branches = [];
+        foreach ($this->projects->getEnrolled() as $project) {
+            $branches[$project->path] = $project->triageBranches;
+        }
+
+        return $branches;
     }
 
     /**

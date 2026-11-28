@@ -75,6 +75,7 @@ final class FixerRunnerBuilderServiceTest extends UbixConcreteClassOrEnumTestCas
             new ThreadOutcomeSqlRepository($logger, $this->createStub(SqlService::class)),
             new SpendCapService($logger, new InMemoryProjects(), new ThreadOutcomeSqlRepository($logger, $this->createStub(SqlService::class))),
             $settings,
+            InMemoryProjects::service(),
         );
 
         $this->assertNotSame($runners->make(true, 'ubixsys/ubixkelpie'), $runners->make(true, 'ubixsys/ubixkelpie'));
@@ -90,6 +91,7 @@ final class FixerRunnerBuilderServiceTest extends UbixConcreteClassOrEnumTestCas
             new ThreadOutcomeSqlRepository($logger, $this->createStub(SqlService::class)),
             new SpendCapService($logger, new InMemoryProjects(), new ThreadOutcomeSqlRepository($logger, $this->createStub(SqlService::class))),
             new AutofixSettings('https://gitlab.test/api/v4', 'tok-bot', gitBaseUrl: 'https://gitlab.test', openRouterKey: 'or-not-real', agentEnabled: true),
+            InMemoryProjects::service(),
         );
         $this->assertNotSame($withAgent->make(true, 'a/b'), $withAgent->make(true, 'a/b'));
         $this->assertSame([], $runner->calls());

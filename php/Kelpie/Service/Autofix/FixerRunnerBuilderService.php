@@ -12,6 +12,7 @@ use Kelpie\Repository\ThreadOutcome\ThreadOutcomeWriterInterface as ThreadOutcom
 use Kelpie\Sandbox\Checkout;
 use Kelpie\Sandbox\ProcessRunnerInterface as ProcessRunner;
 use Kelpie\Security\ContextScanner;
+use Kelpie\Service\Project\ProjectModeService;
 use Kelpie\Service\Spend\SpendCapService;
 use Kelpie\Service\Triage\CodeContextService;
 use Kelpie\Service\Triage\LlmFamilyService;
@@ -44,6 +45,7 @@ final class FixerRunnerBuilderService
      * @param ThreadOutcomeWriter $outcomes      The outcome record
      * @param SpendCapService     $spendCaps     The daily spend caps
      * @param AutofixSettings     $settings      The settings
+     * @param ProjectModeService  $modes         The projects, for each one's triage branches
      */
     public function __construct(
         private readonly Logger $logger,
@@ -55,6 +57,7 @@ final class FixerRunnerBuilderService
         private readonly ThreadOutcomeWriter $outcomes,
         private readonly SpendCapService $spendCaps,
         private readonly AutofixSettings $settings,
+        private readonly ProjectModeService $modes,
     ) {
     }
 
@@ -80,7 +83,7 @@ final class FixerRunnerBuilderService
             $this->propose,
             new EditApplyService($this->logger),
             new TriageStatusService($this->logger, $writer),
-            new SafetyPolicy($this->logger),
+            new SafetyPolicy($this->logger, $this->modes->triageBranches($projectPath)),
             new LlmFamilyService($this->logger),
             new Checkout($this->logger, $this->processRunner, $this->settings->botToken),
             $this->jobs->reader(),

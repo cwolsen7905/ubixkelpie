@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **A 👍 or 👎 on a proposal is never met with silence.** A reaction to a proposal that was no longer open (its push
+  round had gone red, it was already applied or dropped) or had no edits was ignored without a word, so a person who
+  reacted could not tell Kelpie had seen it (seen on ubixshepherd !477). The reaction is now queued and acknowledged
+  like any other, and Kelpie answers on the thread with why it did not act and what to do (`Triage: retry`, or apply
+  the diff by hand). Only a reaction to a proposal this Kelpie never made stays unanswered, since another environment's
+  Kelpie owns it; a reaction by someone who may not apply or decline is still ignored.
+
 - **Each project chooses which target branches Kelpie triages.** Kelpie only ever triaged merge requests into `dev`
   or `staging`, so a repository that merges straight to `main` (and releases by tag) got the AI review but no
   triage, no proposals and no fixes. `projects.triage_branches` (new column, a JSON list such as `["main"]`) now

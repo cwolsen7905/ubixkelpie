@@ -60,8 +60,19 @@ final class ProposalReactionService
     public function run(string $project, string $projectPath, int $mrIid, string $discussionId, bool $apply, int $jobId): ?string
     {
         $row = $this->reader->getByThread($projectPath, $mrIid, $discussionId);
-        if ($row === null || $row->outcome !== ThreadOutcome::Proposed) {
+        if ($row === null) {
             $this->logger->info('Proposal reaction: nothing open to act on', ['discussion_id' => $discussionId, 'mr_iid' => $mrIid]);
+
+            return null;
+        }
+        if ($row->outcome !== ThreadOutcome::Proposed) {
+            $this->logger->info('Proposal reaction: the proposal is no longer open', ['discussion_id' => $discussionId, 'mr_iid' => $mrIid, 'outcome' => $row->outcome->value]);
+            $this->replies->notice($project, $mrIid, $discussionId, $this->notOpen($row->outcome, $apply), 'stale');
+
+            return null;
+        }
+        if ($apply && $row->editsJson === '') {
+            $this->replies->notice($project, $mrIid, $discussionId, 'I saw your 👍, but this proposal has no edits to apply, so I changed nothing. Reply with `Triage: <what to do>` to have me look again.', 'stale');
 
             return null;
         }
@@ -88,5 +99,25 @@ final class ProposalReactionService
 
         // A round of one: the same rules as any push (files the MR changes, the gate, one commit).
         return $this->round->run($project, $projectPath, $mrIid, $row->headSha, [['discussionId' => $discussionId, 'edits' => $edits, 'summary' => $row->reason, 'model' => $row->proposeModel]], $jobId);
+    }
+
+    /**
+     * What Kelpie says when someone reacts to a proposal that is no longer open
+     *
+     * @param ThreadOutcome $outcome What became of the proposal
+     * @param bool          $apply   True for a thumbs-up, false for a thumbs-down
+     *
+     * @return string
+     */
+    private function notOpen(ThreadOutcome $outcome, bool $apply): string
+    {
+        $saw = $apply ? 'I saw your 👍' : 'I saw your 👎';
+
+        return match ($outcome) {
+            ThreadOutcome::Failed   => $saw . ', but this proposal already failed (its gate was red or the push was refused), so I did not try it again. Reply with `Triage: retry` to have me look at this thread afresh, or apply the diff by hand.',
+            ThreadOutcome::Applied, ThreadOutcome::Pushed => $saw . ', but this proposal is already applied. Nothing more to do here.',
+            ThreadOutcome::Declined => $saw . ', but this proposal was dropped earlier, so I changed nothing. Reply with `Triage: retry` to have me look at this thread afresh.',
+            default                 => $saw . ', but this proposal is no longer open (' . $outcome->value . '), so I changed nothing. Reply with `Triage: retry` to have me look at this thread afresh.',
+        };
     }
 }

@@ -92,6 +92,18 @@ final class SafetyPolicy
     }
 
     /**
+     * The same policy for a project with these triage branches
+     *
+     * @param string[] $targetBranches The project's triage branches
+     *
+     * @return self
+     */
+    public function withTargetBranches(array $targetBranches): self
+    {
+        return new self($this->logger, $targetBranches);
+    }
+
+    /**
      * The first path that matches one of a project's own protected globs
      *
      * `*` matches within a folder, `**` across folders, `?` one character; a glob without a slash also matches by file

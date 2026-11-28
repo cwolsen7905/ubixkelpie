@@ -70,14 +70,16 @@ final class SweepRunService
      */
     public function service(int $maxRuns): SweepService
     {
-        $projects = $this->modes->enrolledPaths();
+        // One read of the table, so the project list and each project's triage branches agree
+        $branches = $this->modes->enrolledTriageBranches();
+        $projects = array_map('strval', array_keys($branches));
         $filter   = new EventFilter(
             $this->logger,
             $this->settings->botUsername,
             $this->settings->skipAuthors,
             $projects,
             skipBranches:   $this->settings->skipBranches,
-            triageBranches: $this->modes->enrolledTriageBranches(),
+            triageBranches: $branches,
         );
 
         $writer = $this->gitlab->writer();

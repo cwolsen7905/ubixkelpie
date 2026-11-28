@@ -7,7 +7,8 @@
   triage, no proposals and no fixes. `projects.triage_branches` (new column, a JSON list such as `["main"]`) now
   sets the list per project; NULL keeps `dev` and `staging`, so every project enrolled today behaves as before. The
   list is read wherever the old one was: the webhook and the sweep skip an MR into any other branch, and the safety
-  check on a proposed fix refuses one. Nothing else changes: drafts, forks and Shepherd's branches are still
+  check on a proposed fix refuses one. An issue fix (`kelpie::fix`) starts from the project's first triage branch and
+  opens its merge request there, so in a trunk repo it goes to `main`. Nothing else changes: drafts, forks and Shepherd's branches are still
   skipped, and Kelpie still pushes only to the merge request's own branch, never to `main`, `dev` or `staging`.
   Not settable through the settings API yet; set the column directly.
 

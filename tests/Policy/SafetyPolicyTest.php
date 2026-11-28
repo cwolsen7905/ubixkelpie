@@ -132,6 +132,10 @@ final class SafetyPolicyTest extends UbixConcreteClassOrEnumTestCase implements 
         $refused = $trunk->apply($this->fix(), self::build(targetBranch: 'dev'));
         $this->assertSame(TriageClass::NeedsHuman, $refused->class);
         $this->assertStringContainsString('the target branch `dev` is not allowed', $refused->reason);
+
+        $default = $this->policy();
+        $this->assertSame(TriageClass::NeedsHuman, $default->apply($this->fix(), self::build(targetBranch: 'main'))->class);
+        $this->assertSame(TriageClass::Fix, $default->withTargetBranches(['main'])->apply($this->fix(), self::build(targetBranch: 'main'))->class);
     }
 
     /**

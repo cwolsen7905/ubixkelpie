@@ -96,16 +96,20 @@ return static function (): Container {
 
     // The projects Kelpie acts on are the rows of `projects` that are not off, read when the webhook services are built.
     // A project with no row is off; an unreadable table throws, so the webhook answers with an error and acts on nothing.
-    $enrolled = factory(static function (ProjectModeService $modes): array {
-        return $modes->enrolledPaths();
-    });
-    // Each enrolled project's own MR target branches; a project that sets none triages dev and staging.
-    $triageBranches = factory(static function (ProjectModeService $modes): array {
-        return $modes->enrolledTriageBranches();
+    // The list and each project's own MR target branches come from one read (the named entry is resolved once per
+    // container), so they always agree. A project that sets no branches triages dev and staging.
+    $triageBranches = get('kelpie.enrolledTriageBranches');
+    $enrolled       = factory(static function (Container $container): array {
+        $branches = $container->get('kelpie.enrolledTriageBranches');
+
+        return is_array($branches) ? array_map('strval', array_keys($branches)) : [];
     });
 
     $container = new ContainerBuilder();
     $container->addDefinitions([
+        'kelpie.enrolledTriageBranches'       => factory(static function (ProjectModeService $modes): array {
+            return $modes->enrolledTriageBranches();
+        }),
         Engine::class                         => autowire()->method('setAutoRefresh', true)->method('setTempDirectory', $cacheDir)->method('setLoader', new FileLoader($templateDir)),
         HttpClient::class                     => autowire(CurlHttpClient::class)->constructorParameter('timeout', 20), // A slow GitLab must not hold a webhook worker
         // Logs go to the container's stderr, not a file. PHP-FPM in this base

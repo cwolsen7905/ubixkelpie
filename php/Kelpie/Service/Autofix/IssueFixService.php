@@ -76,7 +76,8 @@ final class IssueFixService
      * @param AutofixSettings          $settings     The settings: kill switch, git URL, bot name
      * @param string                   $reviewer     Username to ask for a review of the merge request, empty for none
      * @param string                   $gateLabel    The label a Developer adds to ask for a fix
-     * @param string                   $target       The branch the fix starts from and the merge request goes to
+     * @param ?string                  $target       The branch the fix starts from and the merge request goes to; null for the
+     *                                               project's first triage branch (`main` in a trunk repo, else `dev`)
      */
     public function __construct(
         private readonly Logger $logger,
@@ -92,7 +93,7 @@ final class IssueFixService
         private readonly AutofixSettings $settings,
         private readonly string $reviewer = '',
         private readonly string $gateLabel = 'kelpie::fix',
-        private readonly string $target = 'dev',
+        private readonly ?string $target = null,
     ) {
     }
 
@@ -148,8 +149,9 @@ final class IssueFixService
         }
 
         // The checkout opens detached at the target's head; the new branch exists only as the name `push()` gives HEAD.
-        $base = $opener->branchSha($project, $this->target);
-        if ($base === null || !$this->checkout->open($this->settings->gitBaseUrl . '/' . $project . '.git', $this->target, $base)) {
+        $target = $this->target($config);
+        $base   = $opener->branchSha($project, $target);
+        if ($base === null || !$this->checkout->open($this->settings->gitBaseUrl . '/' . $project . '.git', $target, $base)) {
             $this->checkout->close();
 
             return IssueFixOutcome::Retry;
@@ -223,9 +225,9 @@ final class IssueFixService
             return $this->handOff($issues, $project, $iid, 'the edits changed nothing.');
         }
 
-        $checked = $this->safetyPolicy->apply(
+        $checked = $this->safetyPolicy->withTargetBranches($config->triageBranches)->apply(
             new TriageVerdict(TriageClass::Fix, ''),
-            new FixProposal($changes->changedLines, $changes->paths, $changes->deletesOrRenamesFiles, $changes->weakensTests, 0, 0, $this->target, false),
+            new FixProposal($changes->changedLines, $changes->paths, $changes->deletesOrRenamesFiles, $changes->weakensTests, 0, 0, $this->target($config), false),
         );
         if ($checked->class !== TriageClass::Fix) {
             return $this->handOff($issues, $project, $iid, $checked->reason);
@@ -258,7 +260,7 @@ final class IssueFixService
             return $this->handOff($issues, $project, $iid, 'the push of `' . $branch . '` was refused.');
         }
 
-        $url = $opener->create($project, $branch, $this->target, $this->mrTitle($iid, $issue->title), $this->mrDescription($iid, $summary, $changes->paths, $gate->local), [self::MR_LABEL], $this->reviewerIds($opener));
+        $url = $opener->create($project, $branch, $this->target($config), $this->mrTitle($iid, $issue->title), $this->mrDescription($iid, $summary, $changes->paths, $gate->local), [self::MR_LABEL], $this->reviewerIds($opener));
         if ($url === null) {
             $this->logger->error('Issue fix: the merge request could not be opened after the push', ['branch' => $branch, 'issue_iid' => $iid, 'project_path' => $project]);
 
@@ -430,5 +432,17 @@ final class IssueFixService
         } catch (Throwable $e) {
             $this->logger->error('Issue fix: the outcome could not be recorded', ['error' => $e->getMessage(), 'issue_iid' => $iid, 'project_path' => $project]);
         }
+    }
+
+    /**
+     * The branch an issue fix starts from and its merge request goes to
+     *
+     * @param Project $config The project's row
+     *
+     * @return string The configured target, else the project's first triage branch
+     */
+    private function target(Project $config): string
+    {
+        return $this->target ?? $config->triageBranches[0] ?? Project::DEFAULT_TRIAGE_BRANCHES[0];
     }
 }

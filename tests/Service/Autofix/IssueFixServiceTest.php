@@ -125,6 +125,26 @@ final class IssueFixServiceTest extends UbixConcreteClassOrEnumTestCase implemen
     }
 
     /**
+     * In a project that triages main, the fix starts from main and its merge request goes to main
+     *
+     * @return void
+     */
+    public function testATrunkProjectFixGoesToMain(): void
+    {
+        $this->git($this->base . '/work', ['push', 'origin', 'HEAD:refs/heads/main']);
+        $gitlab = new FakeFixGitlab();
+        $model  = new ScriptedModelHttp([self::SELECT, self::EDIT]);
+        $trunk  = new Project('org/proj', ProjectMode::Propose, maxCostUsdDay: '5.00', triageBranches: ['main']);
+
+        $outcome = $this->service($gitlab, $model, project: $trunk)->fix('org/proj', 7);
+
+        $this->assertSame(IssueFixOutcome::Opened, $outcome);
+        $this->assertSame('main', $this->bodyOf($gitlab, 'target_branch')['target_branch']);
+        $this->assertContains('GET /api/v4/projects/org%2Fproj/repository/branches/main', $gitlab->requests());
+        $this->assertSame($this->devSha, $this->git($this->remote, ['rev-parse', 'refs/heads/main']));
+    }
+
+    /**
      * The issue text is sent to the model as fenced data
      *
      * @return void

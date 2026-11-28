@@ -17,6 +17,11 @@ use Ubix\DataTransferObject\DtoInterface as Dto;
 final readonly class Project implements Dto
 {
     /**
+     * The MR target branches triaged in a project that has not set its own
+     */
+    public const array DEFAULT_TRIAGE_BRANCHES = ['dev', 'staging'];
+
+    /**
      * Constructor
      *
      * @param string      $path                      The project path with namespace
@@ -32,6 +37,7 @@ final readonly class Project implements Dto
      * @param ?string     $maxCostUsdDayHard         The daily spend hard cap in USD; null is unlimited
      * @param ?int        $maxIssuesPerDayHard       The daily issue hard cap; null is unlimited
      * @param ?int        $maxIssuesPerAuthorDayHard The per-author daily issue hard cap; null is unlimited
+     * @param string[]    $triageBranches            The MR target branches Kelpie triages in this project
      */
     public function __construct(
         public string $path,
@@ -47,6 +53,7 @@ final readonly class Project implements Dto
         public ?string $maxCostUsdDayHard = null,
         public ?int $maxIssuesPerDayHard = null,
         public ?int $maxIssuesPerAuthorDayHard = null,
+        public array $triageBranches = self::DEFAULT_TRIAGE_BRANCHES,
     ) {
     }
 }

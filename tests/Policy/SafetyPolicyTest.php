@@ -120,6 +120,25 @@ final class SafetyPolicyTest extends UbixConcreteClassOrEnumTestCase implements 
     }
 
     /**
+     * The target branch limit is the project's triage branches: main for a trunk repo, and only main
+     *
+     * @return void
+     */
+    public function testProjectTriageBranches(): void
+    {
+        $trunk = new SafetyPolicy($this->createStub(Logger::class), ['main']);
+
+        $this->assertSame(TriageClass::Fix, $trunk->apply($this->fix(), self::build(targetBranch: 'main'))->class);
+        $refused = $trunk->apply($this->fix(), self::build(targetBranch: 'dev'));
+        $this->assertSame(TriageClass::NeedsHuman, $refused->class);
+        $this->assertStringContainsString('the target branch `dev` is not allowed', $refused->reason);
+
+        $default = $this->policy();
+        $this->assertSame(TriageClass::NeedsHuman, $default->apply($this->fix(), self::build(targetBranch: 'main'))->class);
+        $this->assertSame(TriageClass::Fix, $default->withTargetBranches(['main'])->apply($this->fix(), self::build(targetBranch: 'main'))->class);
+    }
+
+    /**
      * Proposals that each break exactly one limit
      *
      * @return array<string, array{FixProposal}>

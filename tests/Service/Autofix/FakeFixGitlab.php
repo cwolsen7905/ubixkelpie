@@ -204,7 +204,7 @@ final class FakeFixGitlab implements HttpClient
         if ($method === 'GET' && $path === '/api/v4/projects/org%2Fproj/merge_requests') {
             return new Psr7Response(200, [], $json->encode($this->openMergeRequestsJson()));
         }
-        if ($method === 'GET' && $path === '/api/v4/projects/org%2Fproj/repository/branches/dev') {
+        if ($method === 'GET' && in_array($path, ['/api/v4/projects/org%2Fproj/repository/branches/dev', '/api/v4/projects/org%2Fproj/repository/branches/main'], true)) {
             return $this->branchSha === '' ? new Psr7Response(404, [], '{}') : new Psr7Response(200, [], $json->encode(['commit' => ['id' => $this->branchSha]]));
         }
         if ($method === 'GET' && $path === '/api/v4/users') {

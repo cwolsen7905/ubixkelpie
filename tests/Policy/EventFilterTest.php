@@ -79,6 +79,30 @@ final class EventFilterTest extends UbixConcreteClassOrEnumTestCase implements I
     }
 
     /**
+     * A project's own triage branches replace the default for that project only
+     *
+     * @return void
+     */
+    public function testTriageBranchesPerProject(): void
+    {
+        $filter = new EventFilter(
+            $this->createStub(Logger::class),
+            projects:       ['ubixsys/ubixkelpie', 'ubixsys/ubixcore'],
+            triageBranches: ['ubixsys/ubixcore' => ['main']],
+        );
+        $base   = $this->note();
+        $note   = static function (string $project, string $target) use ($base): array {
+            return array_replace_recursive($base, ['merge_request' => ['target_branch' => $target], 'project' => ['path_with_namespace' => $project]]);
+        };
+
+        $this->assertInstanceOf(AutofixJob::class, $filter->filter('note hook', $note('ubixsys/ubixcore', 'main')));
+        $this->assertSame('target branch not fixable', $filter->filter('note hook', $note('ubixsys/ubixcore', 'dev')));
+        $this->assertSame('target branch not fixable', $filter->filter('note hook', $note('ubixsys/ubixcore', 'release')));
+        $this->assertInstanceOf(AutofixJob::class, $filter->filter('note hook', $note('ubixsys/ubixkelpie', 'staging')));
+        $this->assertSame('target branch not fixable', $filter->filter('note hook', $note('ubixsys/ubixkelpie', 'main')));
+    }
+
+    /**
      * A failed gate job on an MR pipeline becomes a job
      *
      * @return void

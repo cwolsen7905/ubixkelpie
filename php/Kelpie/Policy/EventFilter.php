@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kelpie\Policy;
 
 use Kelpie\DataTransferObject\AutofixJob;
+use Kelpie\DataTransferObject\Project;
 use Psr\Log\LoggerInterface as Logger;
 
 /**
@@ -35,24 +36,26 @@ final class EventFilter
     /**
      * Constructor
      *
-     * @param Logger   $logger         Logger
-     * @param string   $botUsername    The Kelpie bot user, whose events are always ignored
-     * @param string[] $skipAuthors    Other usernames to ignore (Shepherd agents)
-     * @param string[] $projects       Allow-listed project paths
-     * @param string[] $targetBranches MR target branches that may be fixed
-     * @param string[] $skipBranches   Source branch prefixes owned by Shepherd
-     * @param string[] $gateStages     Pipeline stages whose failure is fixable
-     * @param string[] $reviewJobs     Names of the CI jobs whose finishing means the review threads are posted
+     * @param Logger                  $logger         Logger
+     * @param string                  $botUsername    The Kelpie bot user, whose events are always ignored
+     * @param string[]                $skipAuthors    Other usernames to ignore (Shepherd agents)
+     * @param string[]                $projects       Allow-listed project paths
+     * @param string[]                $targetBranches MR target branches that may be fixed in a project with no entry in `$triageBranches`
+     * @param string[]                $skipBranches   Source branch prefixes owned by Shepherd
+     * @param string[]                $gateStages     Pipeline stages whose failure is fixable
+     * @param string[]                $reviewJobs     Names of the CI jobs whose finishing means the review threads are posted
+     * @param array<string, string[]> $triageBranches Project path => that project's own MR target branches
      */
     public function __construct(
         private readonly Logger $logger,
         private readonly string $botUsername = 'kelpie-bot',
         private readonly array $skipAuthors = [],
         private readonly array $projects = ['ubixsys/ubixkelpie'],
-        private readonly array $targetBranches = ['dev', 'staging'],
+        private readonly array $targetBranches = Project::DEFAULT_TRIAGE_BRANCHES,
         private readonly array $skipBranches = [],
         private readonly array $gateStages = self::GATE_STAGES,
         private readonly array $reviewJobs = self::REVIEW_JOBS,
+        private readonly array $triageBranches = [],
     ) {
     }
 
@@ -262,7 +265,7 @@ final class EventFilter
         if (($mr['draft'] ?? $mr['work_in_progress'] ?? false) === true || preg_match('/^\s*\[?draft\b/i', $title) === 1) {
             return 'MR is a draft';
         }
-        if (!in_array($this->str($mr, 'target_branch'), $this->targetBranches, true)) {
+        if (!in_array($this->str($mr, 'target_branch'), $this->triageBranches[$path] ?? $this->targetBranches, true)) {
             return 'target branch not fixable';
         }
         $source = $this->str($mr, 'source_branch');

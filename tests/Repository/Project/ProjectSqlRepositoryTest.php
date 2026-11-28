@@ -86,6 +86,34 @@ final class ProjectSqlRepositoryTest extends UbixConcreteClassOrEnumTestCase imp
     }
 
     /**
+     * Triage branches: NULL is dev and staging; a list is read as given; empty or unreadable is the default, with a warning
+     *
+     * @return void
+     */
+    public function testTriageBranches(): void
+    {
+        $sql = $this->createStub(SqlService::class);
+        $sql->method('getRows')->willReturnOnConsecutiveCalls(
+            $this->rows([$this->row()]),
+            $this->rows([$this->row(['triage_branches' => '["main"]'])]),
+            $this->rows([$this->row(['triage_branches' => '[]'])]),
+            $this->rows([$this->row(['triage_branches' => '{"main"'])]),
+        );
+        $logger = $this->createMock(Logger::class);
+        $logger->expects($this->exactly(3))->method('warning');
+        $repository = $this->repository($logger, $sql);
+
+        $read = [];
+        for ($i = 0; $i < 4; $i++) {
+            $project = $repository->getByPath('g/p');
+            $this->assertNotNull($project);
+            $read[] = $project->triageBranches;
+        }
+
+        $this->assertSame([['dev', 'staging'], ['main'], ['dev', 'staging'], ['dev', 'staging']], $read);
+    }
+
+    /**
      * No row
      *
      * @return void
@@ -249,6 +277,7 @@ final class ProjectSqlRepositoryTest extends UbixConcreteClassOrEnumTestCase imp
             'path'                           => 'g/p',
             'protected_paths'                => null,
             'review_model'                   => null,
+            'triage_branches'                => null,
             'triage_model'                   => null,
         ];
     }

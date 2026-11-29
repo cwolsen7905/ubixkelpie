@@ -27,7 +27,7 @@ use Ubix\Tests\UbixConcreteClassOrEnumTestCaseInterface as IUbixConcreteClassOrE
  * - The assistant's text is returned from a recorded response
  * - Every failure (no key, HTTP error, bad body, no content) is null, never an exception
  * - With alerts: 402 is credits, 401/403 and no key are the key, 5xx/408/transport are unreachable, other errors are
- *   nothing, and a 200 ends the problem
+ *   nothing; any answer but 5xx/408 starts a run of unreachable again, and a 200 ends every problem
  *
  * @coversDefaultClass \Kelpie\OpenRouter\OpenRouterClient
  */
@@ -193,19 +193,25 @@ final class OpenRouterClientTest extends UbixConcreteClassOrEnumTestCase impleme
 
         $call(new Psr7Response(402, [], '{"error":"credits"}'));
         $call(new Psr7Response(401));
+        $call(new Psr7Response(429));
+        $call(new Psr7Response(404));
         $call(new Psr7Response(503));
         $call(new HttpClientException('timeout'));
         $call(new Psr7Response(408));
-        $call(new Psr7Response(429));
-        $call(new Psr7Response(404));
         $this->assertSame(['provider_credits' => 1, 'provider_key' => 1, 'provider_unreachable' => 3], $causes($store));
 
         $call(new Psr7Response(200, [], '{"choices":[{"message":{"content":"{}"}}]}'));
         $this->assertSame([], $causes($store));
 
+        $call(new Psr7Response(503));
+        $call(new Psr7Response(503));
+        $call(new Psr7Response(429));
+        $call(new Psr7Response(503));
+        $this->assertSame(['provider_unreachable' => 1], $causes($store));
+
         putenv('OPENROUTER_API_KEY');
         $call(new Psr7Response(200));
-        $this->assertSame(['provider_key' => 1], $causes($store));
+        $this->assertSame(['provider_key' => 1, 'provider_unreachable' => 1], $causes($store));
     }
 
     /**

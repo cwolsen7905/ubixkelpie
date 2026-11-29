@@ -11,7 +11,8 @@ use Kelpie\Enum\AlertCause;
  * Opens, claims and closes problems
  *
  * A claim is a random token: the writer sets it only where none is set, and the caller reads the row back to see
- * whether its own token is there. So of two processes at the same moment exactly one posts.
+ * whether its own token is there. So of two processes at the same moment exactly one posts. A claim that is not
+ * finished within two minutes (its process died) may be taken again.
  */
 interface AlertWriterInterface
 {
@@ -35,6 +36,16 @@ interface AlertWriterInterface
      * @return void
      */
     public function claimPost(AlertCause $cause, int $threshold, string $claim): void;
+
+    /**
+     * Record that the channel took the post the caller claimed
+     *
+     * @param AlertCause $cause The problem
+     * @param string     $claim The caller's token
+     *
+     * @return void
+     */
+    public function markPosted(AlertCause $cause, string $claim): void;
 
     /**
      * Give back a post claim whose post failed, so the next failure tries again

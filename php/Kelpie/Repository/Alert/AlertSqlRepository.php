@@ -26,6 +26,11 @@ final class AlertSqlRepository implements AlertReader, AlertWriter
     private const int MAX_DETAIL = 500;
 
     /**
+     * A claim not finished in this long is taken to be from a process that died
+     */
+    private const string STALE = 'UTC_TIMESTAMP() - INTERVAL 2 MINUTE';
+
+    /**
      * Constructor
      *
      * @param Logger     $logger     The Monolog logger
@@ -69,8 +74,10 @@ final class AlertSqlRepository implements AlertReader, AlertWriter
                     first_failure_at = IF(resolved_by IS NULL, first_failure_at, UTC_TIMESTAMP()),
                     posted_at = IF(resolved_by IS NULL, posted_at, NULL),
                     posted_by = IF(resolved_by IS NULL, posted_by, NULL),
+                    post_claimed_at = IF(resolved_by IS NULL, post_claimed_at, NULL),
                     last_failure_at = UTC_TIMESTAMP(),
                     detail = VALUES(detail),
+                    resolve_claimed_at = NULL,
                     resolved_by = NULL',
             ['cause' => $cause->value, 'detail' => mb_substr($detail, 0, self::MAX_DETAIL)],
         );
@@ -82,10 +89,20 @@ final class AlertSqlRepository implements AlertReader, AlertWriter
     public function claimPost(AlertCause $cause, int $threshold, string $claim): void
     {
         $this->sqlService->query(
-            'UPDATE ubixkelpie.alerts SET posted_at = UTC_TIMESTAMP(), posted_by = :claim
-                WHERE cause = :cause AND posted_by IS NULL AND resolved_by IS NULL AND failures >= :threshold',
+            'UPDATE ubixkelpie.alerts SET posted_by = :claim, post_claimed_at = UTC_TIMESTAMP()
+                WHERE cause = :cause AND posted_at IS NULL AND failures >= :threshold
+                    AND (posted_by IS NULL OR post_claimed_at < ' . self::STALE . ')
+                    AND (resolved_by IS NULL OR resolve_claimed_at < ' . self::STALE . ')',
             ['cause' => $cause->value, 'claim' => $claim, 'threshold' => $threshold],
         );
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function markPosted(AlertCause $cause, string $claim): void
+    {
+        $this->sqlService->query('UPDATE ubixkelpie.alerts SET posted_at = UTC_TIMESTAMP() WHERE cause = :cause AND posted_by = :claim', ['cause' => $cause->value, 'claim' => $claim]);
     }
 
     /**
@@ -94,7 +111,7 @@ final class AlertSqlRepository implements AlertReader, AlertWriter
     public function releasePost(AlertCause $cause, string $claim): void
     {
         $this->sqlService->query(
-            'UPDATE ubixkelpie.alerts SET posted_at = NULL, posted_by = NULL WHERE cause = :cause AND posted_by = :claim',
+            'UPDATE ubixkelpie.alerts SET posted_by = NULL, post_claimed_at = NULL WHERE cause = :cause AND posted_by = :claim AND posted_at IS NULL',
             ['cause' => $cause->value, 'claim' => $claim],
         );
     }
@@ -105,7 +122,8 @@ final class AlertSqlRepository implements AlertReader, AlertWriter
     public function claimResolve(AlertState $state, string $claim): void
     {
         $this->sqlService->query(
-            'UPDATE ubixkelpie.alerts SET resolved_by = :claim WHERE cause = :cause AND first_failure_at = :first AND resolved_by IS NULL',
+            'UPDATE ubixkelpie.alerts SET resolved_by = :claim, resolve_claimed_at = UTC_TIMESTAMP()
+                WHERE cause = :cause AND first_failure_at = :first AND (resolved_by IS NULL OR resolve_claimed_at < ' . self::STALE . ')',
             ['cause' => $state->cause->value, 'claim' => $claim, 'first' => $state->firstFailureAt],
         );
     }
@@ -115,7 +133,7 @@ final class AlertSqlRepository implements AlertReader, AlertWriter
      */
     public function releaseResolve(AlertCause $cause, string $claim): void
     {
-        $this->sqlService->query('UPDATE ubixkelpie.alerts SET resolved_by = NULL WHERE cause = :cause AND resolved_by = :claim', ['cause' => $cause->value, 'claim' => $claim]);
+        $this->sqlService->query('UPDATE ubixkelpie.alerts SET resolved_by = NULL, resolve_claimed_at = NULL WHERE cause = :cause AND resolved_by = :claim', ['cause' => $cause->value, 'claim' => $claim]);
     }
 
     /**
@@ -146,7 +164,7 @@ final class AlertSqlRepository implements AlertReader, AlertWriter
             $parameters['c' . $i] = $cause->value;
         }
 
-        $closing = $options->closing ? '' : ' AND resolved_by IS NULL';
+        $closing = $options->closing ? '' : ' AND (resolved_by IS NULL OR resolve_claimed_at < ' . self::STALE . ')';
         $sql     = 'SELECT ' . self::COLUMNS . ' FROM ubixkelpie.alerts WHERE cause IN (' . implode(', ', $names) . ')' . $closing . ' ORDER BY cause';
 
         $states = [];

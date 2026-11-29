@@ -63,7 +63,7 @@ final class AlertSqlRepositoryTest extends UbixConcreteClassOrEnumTestCase imple
     public function testClaims(): void
     {
         $sql = $this->createMock(SqlService::class);
-        $sql->expects($this->exactly(5))->method('query')->willReturnCallback(function (string $query, array $parameters): int {
+        $sql->expects($this->exactly(6))->method('query')->willReturnCallback(function (string $query, array $parameters): int {
             $this->assertArrayHasKey('claim', $parameters);
             $this->assertMatchesRegularExpression('/(posted_by IS NULL|resolved_by IS NULL|resolved_by = :claim|posted_by = :claim)/', $query);
 
@@ -72,6 +72,7 @@ final class AlertSqlRepositoryTest extends UbixConcreteClassOrEnumTestCase imple
         $repository = new AlertSqlRepository($this->createStub(Logger::class), $sql);
 
         $repository->claimPost(AlertCause::ProviderKey, 1, 'a');
+        $repository->markPosted(AlertCause::ProviderKey, 'a');
         $repository->releasePost(AlertCause::ProviderKey, 'a');
         $repository->claimResolve(new AlertState(AlertCause::ProviderKey, 1, '2026-11-29 03:00:00'), 'b');
         $repository->releaseResolve(AlertCause::ProviderKey, 'b');
@@ -103,7 +104,7 @@ final class AlertSqlRepositoryTest extends UbixConcreteClassOrEnumTestCase imple
         $this->assertCount(1, $open);
         $this->assertSame([true, 'a'], [$open[0]->posted, $open[0]->postedBy]);
         $this->assertNotNull($one);
-        $this->assertStringContainsString('WHERE cause IN (:c0, :c1) AND resolved_by IS NULL', $this->queries[0][0]);
+        $this->assertStringContainsString('WHERE cause IN (:c0, :c1) AND (resolved_by IS NULL OR resolve_claimed_at < UTC_TIMESTAMP() - INTERVAL 2 MINUTE)', $this->queries[0][0]);
         $this->assertSame(['c0' => 'provider_credits', 'c1' => 'provider_unreachable'], $this->queries[0][1]);
         $this->assertStringNotContainsString('resolved_by IS NULL', $this->queries[1][0]);
         $this->assertSame([], $repository->open([]));

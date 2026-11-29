@@ -27,7 +27,8 @@ use Ubix\Service\JsonService;
  *
  * With `$alerts`, every call reports how the provider answered: a refusal for credits (402), a rejected or missing key
  * (401, 403) and a provider that does not answer (5xx, 408, a transport error) are problems for the operators' alerts
- * channel; any 200 means the provider works again. Other answers (an unknown model, a rate limit) are not.
+ * channel; any 200 means the provider works again. Other answers (an unknown model, a rate limit) are not problems,
+ * but they show the provider can be reached, so a run of "can't reach" starts again.
  *
  * @see \Kelpie\Tests\OpenRouter\OpenRouterClientTest PHPUnit test case
  */
@@ -185,6 +186,10 @@ final class OpenRouterClient
             $status >= 500 || $status === 408  => AlertCause::ProviderUnreachable,
             default                            => null,
         };
+        if ($cause !== AlertCause::ProviderUnreachable) {
+            // Any answer that is not a 5xx or 408 shows the provider can be reached: a run of "can't reach" starts again
+            $this->alerts?->providerAnswered();
+        }
         if ($cause !== null) {
             $this->alerts?->failure($cause, 'HTTP ' . $status . ($error === '' ? '' : ': ' . $error));
         }

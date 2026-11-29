@@ -73,11 +73,22 @@ final class InMemoryAlertStore implements AlertReader, AlertWriter
     public function claimPost(AlertCause $cause, int $threshold, string $claim): void
     {
         $row = $this->rows[$cause->value] ?? null;
-        if ($row === null || $row->postedBy !== null || $row->resolvedBy !== null || $row->failures < $threshold) {
+        if ($row === null || $row->posted || $row->postedBy !== null || $row->resolvedBy !== null || $row->failures < $threshold) {
             return;
         }
 
-        $this->rows[$cause->value] = new AlertState($cause, $row->failures, $row->firstFailureAt, $row->detail, true, $claim);
+        $this->rows[$cause->value] = new AlertState($cause, $row->failures, $row->firstFailureAt, $row->detail, false, $claim);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function markPosted(AlertCause $cause, string $claim): void
+    {
+        $row = $this->rows[$cause->value] ?? null;
+        if ($row !== null && $row->postedBy === $claim) {
+            $this->rows[$cause->value] = new AlertState($cause, $row->failures, $row->firstFailureAt, $row->detail, true, $claim, $row->resolvedBy);
+        }
     }
 
     /**
@@ -86,7 +97,7 @@ final class InMemoryAlertStore implements AlertReader, AlertWriter
     public function releasePost(AlertCause $cause, string $claim): void
     {
         $row = $this->rows[$cause->value] ?? null;
-        if ($row !== null && $row->postedBy === $claim) {
+        if ($row !== null && $row->postedBy === $claim && !$row->posted) {
             $this->rows[$cause->value] = new AlertState($cause, $row->failures, $row->firstFailureAt, $row->detail, false, null, $row->resolvedBy);
         }
     }

@@ -69,11 +69,13 @@ final class AlertService
             $this->writer->recordFailure($cause, $detail);
             $this->writer->claimPost($cause, $cause->threshold($this->unreachableAfter), $claim);
             $state = $this->reader->get($cause);
-            if ($state === null || $state->postedBy !== $claim) {
+            if ($state === null || $state->postedBy !== $claim || $state->posted) {
                 return;
             }
 
-            if (!$this->sender->send($this->problemMessage($state))) {
+            if ($this->sender->send($this->problemMessage($state))) {
+                $this->writer->markPosted($cause, $claim);
+            } else {
                 // Not seen by anyone: give the claim back so the next failure posts it (and no "recovered" follows)
                 $this->writer->releasePost($cause, $claim);
             }
@@ -91,12 +93,35 @@ final class AlertService
      */
     public function providerWorks(): void
     {
+        $this->close(AlertCause::provider());
+    }
+
+    /**
+     * The provider answered (with an error that is not "unreachable"): it can be reached, so "can't reach" is over and its
+     * count starts again
+     *
+     * @return void
+     */
+    public function providerAnswered(): void
+    {
+        $this->close([AlertCause::ProviderUnreachable]);
+    }
+
+    /**
+     * Close the open problems among these causes, posting "recovered" for the ones that were posted
+     *
+     * @param AlertCause[] $causes The causes
+     *
+     * @return void
+     */
+    private function close(array $causes): void
+    {
         if (!$this->enabled) {
             return;
         }
 
         try {
-            foreach ($this->reader->open(AlertCause::provider()) as $open) {
+            foreach ($this->reader->open(array_values($causes)) as $open) {
                 $claim = $this->claim();
                 $this->writer->claimResolve($open, $claim);
                 $state = $this->reader->get($open->cause);
@@ -123,7 +148,7 @@ final class AlertService
      */
     private function problemMessage(AlertState $state): string
     {
-        $count = $state->cause === AlertCause::ProviderUnreachable ? ' (' . $state->failures . ' calls in a row: timeout, connection error or HTTP 5xx)' : '';
+        $count = $state->cause === AlertCause::ProviderUnreachable ? ' (' . $state->failures . ' calls in a row: timeout, connection error, HTTP 408 or 5xx)' : '';
         $lines = [
             '🔴 **' . $this->name() . ': ' . $state->cause->problem() . '**' . $count . ', since ' . $state->firstFailureAt . ' UTC.',
             'Stopped: triage, fix proposals and issue fixes. AI reviews that use the same key fail too, so MRs are going **UNREVIEWED**.',

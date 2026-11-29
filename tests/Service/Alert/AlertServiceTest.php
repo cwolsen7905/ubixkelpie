@@ -1,0 +1,146 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kelpie\Tests\Service\Alert;
+
+use Kelpie\Enum\AlertCause;
+use Kelpie\Repository\Alert\AlertReaderInterface as AlertReader;
+use Kelpie\Repository\Alert\AlertWriterInterface as AlertWriter;
+use Kelpie\Service\Alert\AlertService;
+use Kelpie\Tests\Repository\Alert\InMemoryAlertStore;
+use Psr\Log\LoggerInterface as Logger;
+use RuntimeException;
+use Ubix\Tests\AbstractUbixConcreteClassOrEnumTestCase as UbixConcreteClassOrEnumTestCase;
+use Ubix\Tests\UbixConcreteClassOrEnumTestCaseInterface as IUbixConcreteClassOrEnumTestCase;
+
+/**
+ * PHPUnit test case for \Kelpie\Service\Alert\AlertService
+ *
+ * What must hold:
+ * - A refusal for credits posts once at once, naming the problem, that MRs go UNREVIEWED, the tier and since when
+ * - Ten failures of one problem give one post; a working call then gives exactly one "recovered" post
+ * - "Can't reach" waits for the configured number of failures in a row; a success before that posts nothing
+ * - Off, nothing is read or written; a failing store is logged and never thrown
+ *
+ * @coversDefaultClass \Kelpie\Service\Alert\AlertService
+ */
+final class AlertServiceTest extends UbixConcreteClassOrEnumTestCase implements IUbixConcreteClassOrEnumTestCase
+{
+    /**
+     * Test that the class is following uBix standards
+     *
+     * @return void
+     */
+    public function testFollowingUbixStandards(): void
+    {
+        $this->testClassFollowingUbixStandards(AlertService::class);
+    }
+
+    /**
+     * One credits problem through ten jobs: one post, then one recovery
+     *
+     * @return void
+     */
+    public function testOnePostPerProblemAndOneRecovery(): void
+    {
+        $sender  = new RecordingAlertSender();
+        $service = $this->service($sender);
+
+        for ($i = 0; $i < 10; $i++) {
+            $service->failure(AlertCause::ProviderCredits, 'HTTP 402: {"error":"insufficient credits"}');
+        }
+
+        $this->assertCount(1, $sender->sent());
+        $this->assertStringContainsString('Kelpie prod', $sender->sent()[0]);
+        $this->assertStringContainsString('credits or billing (HTTP 402)', $sender->sent()[0]);
+        $this->assertStringContainsString('UNREVIEWED', $sender->sent()[0]);
+        $this->assertStringContainsString('since 2026-11-29 03:00:00 UTC', $sender->sent()[0]);
+        $this->assertStringContainsString('kubectl -n kelpie-prod', $sender->sent()[0]);
+
+        $service->providerWorks();
+        $service->providerWorks();
+
+        $this->assertCount(2, $sender->sent());
+        $this->assertStringContainsString('model calls work again', $sender->sent()[1]);
+    }
+
+    /**
+     * "Can't reach" needs the run of failures; fewer, then a success, posts nothing
+     *
+     * @return void
+     */
+    public function testUnreachableWaitsForTheRun(): void
+    {
+        $sender  = new RecordingAlertSender();
+        $store   = new InMemoryAlertStore();
+        $service = $this->service($sender, $store);
+
+        $service->failure(AlertCause::ProviderUnreachable, 'timeout');
+        $service->failure(AlertCause::ProviderUnreachable, 'timeout');
+        $service->providerWorks();
+        $quiet = count($sender->sent());
+        $this->assertSame([], $store->open(AlertCause::provider()));
+
+        $service->failure(AlertCause::ProviderUnreachable, 'HTTP 502');
+        $service->failure(AlertCause::ProviderUnreachable, 'HTTP 502');
+        $service->failure(AlertCause::ProviderUnreachable, 'HTTP 503');
+        $sent = $sender->sent();
+        $this->assertSame(0, $quiet);
+        $this->assertCount(1, $sent);
+        $this->assertStringContainsString('3 calls in a row', $sent[0] ?? '');
+        $this->assertStringContainsString('Last error: `HTTP 503`', $sent[0] ?? '');
+    }
+
+    /**
+     * Off: the store is never touched
+     *
+     * @return void
+     */
+    public function testOffDoesNothing(): void
+    {
+        $reader = $this->createMock(AlertReader::class);
+        $reader->expects($this->never())->method($this->anything());
+        $writer = $this->createMock(AlertWriter::class);
+        $writer->expects($this->never())->method($this->anything());
+        $sender  = new RecordingAlertSender();
+        $service = new AlertService($this->createStub(Logger::class), $reader, $writer, $sender);
+
+        $service->failure(AlertCause::ProviderCredits, 'HTTP 402');
+        $service->providerWorks();
+
+        $this->assertSame([], $sender->sent());
+    }
+
+    /**
+     * A store that throws is logged, not thrown
+     *
+     * @return void
+     */
+    public function testAFailingStoreIsLogged(): void
+    {
+        $reader = $this->createStub(AlertReader::class);
+        $reader->method('open')->willThrowException(new RuntimeException('db down'));
+        $writer = $this->createStub(AlertWriter::class);
+        $writer->method('recordFailure')->willThrowException(new RuntimeException('db down'));
+        $logger = $this->createMock(Logger::class);
+        $logger->expects($this->exactly(2))->method('warning');
+        $service = new AlertService($logger, $reader, $writer, new RecordingAlertSender(), true, 'dev');
+
+        $service->failure(AlertCause::ProviderCredits, 'HTTP 402');
+        $service->providerWorks();
+    }
+
+    /**
+     * @param RecordingAlertSender $sender The channel
+     * @param ?InMemoryAlertStore  $store  The table, a new one when null
+     *
+     * @return AlertService
+     */
+    private function service(RecordingAlertSender $sender, ?InMemoryAlertStore $store = null): AlertService
+    {
+        $store ??= new InMemoryAlertStore();
+
+        return new AlertService($this->createStub(Logger::class), $store, $store, $sender, true, 'prod', 3);
+    }
+}

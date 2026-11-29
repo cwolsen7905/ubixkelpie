@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Kelpie\OpenRouter;
 
 use Kelpie\DataTransferObject\Completion;
+use Kelpie\Enum\AlertCause;
+use Kelpie\Service\Alert\AlertService;
+use Psr\Http\Client\ClientExceptionInterface as ClientException;
 use Psr\Http\Client\ClientInterface as HttpClient;
 use Psr\Http\Message\RequestFactoryInterface as RequestFactory;
 use Psr\Http\Message\StreamFactoryInterface as StreamFactory;
@@ -22,6 +25,10 @@ use Ubix\Service\JsonService;
  * Settings are read from the environment per call, where the uBixVault bootstrap puts them:
  * `OPENROUTER_API_KEY` (required), `OPENROUTER_API_URL` (optional).
  *
+ * With `$alerts`, every call reports how the provider answered: a refusal for credits (402), a rejected or missing key
+ * (401, 403) and a provider that does not answer (5xx, 408, a transport error) are problems for the operators' alerts
+ * channel; any 200 means the provider works again. Other answers (an unknown model, a rate limit) are not.
+ *
  * @see \Kelpie\Tests\OpenRouter\OpenRouterClientTest PHPUnit test case
  */
 final class OpenRouterClient
@@ -38,6 +45,7 @@ final class OpenRouterClient
      * @param RequestFactory $requestFactory PSR-17 request factory
      * @param StreamFactory  $streamFactory  PSR-17 stream factory
      * @param JsonService    $jsonService    JSON service
+     * @param ?AlertService  $alerts         The operators' alerts; null reports nothing
      */
     public function __construct(
         private readonly Logger $logger,
@@ -45,6 +53,7 @@ final class OpenRouterClient
         private readonly RequestFactory $requestFactory,
         private readonly StreamFactory $streamFactory,
         private readonly JsonService $jsonService,
+        private readonly ?AlertService $alerts = null,
     ) {
     }
 
@@ -84,6 +93,7 @@ final class OpenRouterClient
         $apiKey = (string) getenv('OPENROUTER_API_KEY');
         if ($apiKey === '') {
             $this->logger->error('OpenRouter: OPENROUTER_API_KEY is not set');
+            $this->alerts?->failure(AlertCause::ProviderKey, 'OPENROUTER_API_KEY is not set');
 
             return null;
         }
@@ -109,18 +119,27 @@ final class OpenRouterClient
                 ->withBody($this->streamFactory->createStream($payload));
             $response = $this->httpClient->sendRequest($request);
 
-            if ($response->getStatusCode() !== 200) {
+            $status = $response->getStatusCode();
+            if ($status !== 200) {
                 // OpenRouter's error body says why (an unknown id, "no endpoints matching your data policy"); it carries no prompt text
+                $error = mb_substr(trim((string) $response->getBody()), 0, self::MAX_ERROR_BODY);
                 $this->logger->error('OpenRouter: unexpected HTTP status', [
-                    'error'  => mb_substr(trim((string) $response->getBody()), 0, self::MAX_ERROR_BODY),
+                    'error'  => $error,
                     'model'  => $model,
-                    'status' => $response->getStatusCode(),
+                    'status' => $status,
                 ]);
+                $this->report($status, $error);
 
                 return null;
             }
 
+            $this->alerts?->providerWorks();
             $decoded = $this->jsonService->decode((string) $response->getBody());
+        } catch (ClientException $e) {
+            $this->logger->error('OpenRouter: request failed', ['model' => $model, 'error' => $e->getMessage()]);
+            $this->alerts?->failure(AlertCause::ProviderUnreachable, $e->getMessage());
+
+            return null;
         } catch (Throwable $e) {
             $this->logger->error('OpenRouter: request failed', ['model' => $model, 'error' => $e->getMessage()]);
 
@@ -148,5 +167,26 @@ final class OpenRouterClient
             is_int($usage['completion_tokens'] ?? null) ? $usage['completion_tokens'] : 0,
             is_int($cost) || is_float($cost) ? (float) $cost : null,
         );
+    }
+
+    /**
+     * Tell the alerts what a failed answer means
+     *
+     * @param int    $status The HTTP status
+     * @param string $error  The error body, trimmed
+     *
+     * @return void
+     */
+    private function report(int $status, string $error): void
+    {
+        $cause = match (true) {
+            $status === 402                    => AlertCause::ProviderCredits,
+            in_array($status, [401, 403], true) => AlertCause::ProviderKey,
+            $status >= 500 || $status === 408  => AlertCause::ProviderUnreachable,
+            default                            => null,
+        };
+        if ($cause !== null) {
+            $this->alerts?->failure($cause, 'HTTP ' . $status . ($error === '' ? '' : ': ' . $error));
+        }
     }
 }

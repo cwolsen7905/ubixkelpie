@@ -93,6 +93,13 @@ spec:
         # On, in propose mode: what Kelpie may do on a project is its row in `projects` (no row, off); this flag is the kill switch.
         - name: KELPIE_AUTOFIX_ENABLED
           value: "true"
+        # Operators' alerts (credits, key, provider unreachable) to #alerts, one post per problem plus a recovery post.
+        # The webhook is `alerts_webhook_url` in secret/ubixcore/discord on this tier's uBixVault, read when the first
+        # alert is sent; without read access there the alert is only logged (the policy kelpie-dev-ro needs it).
+        - name: KELPIE_ALERTS_ENABLED
+          value: "true"
+        - name: KELPIE_ALERTS_TIER
+          value: "dev"
         # The bot account whose notes mark a thread as Kelpie's own (the code default is not the real account).
         # Dev's own bot: the service account kelpie-dev-bot (user id 45), not prod's group bot.
         - name: KELPIE_BOT_USERNAME

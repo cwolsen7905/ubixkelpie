@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Kelpie tells the operators when it cannot work.** When the model provider refuses for credits (HTTP 402),
+  rejects the key (401, 403, or no key set), or fails 3 calls in a row (5xx, 408, timeout or connection error),
+  the worker posts one alert to the operators' Discord #alerts channel. The alert names the problem, says that
+  triage and fixes stop and MRs go UNREVIEWED, gives the time of the first failure and where to look, and carries
+  the last error. One problem gives one post however many jobs hit it (`alerts` table, new migration); the first
+  call that works posts one "recovered" message. The webhook is `alerts_webhook_url` in uBixVault's
+  `secret/ubixcore/discord`, the uBixCore pipeline's own, read when the first alert is sent. A missing or failing
+  webhook is only logged. On in the dev and prod workers (`KELPIE_ALERTS_ENABLED`, `KELPIE_ALERTS_TIER`); off
+  everywhere else, including the CI review job, which has no database. `KELPIE_ALERTS_UNREACHABLE_AFTER` changes
+  the 3; `KELPIE_ALERTS_WEBHOOK_URL` overrides the webhook. Review findings never go to Discord.
+
 - **A 👍 or 👎 on a proposal is never met with silence.** A reaction to a proposal that was no longer open (its push
   round had gone red, it was already applied or dropped) or had no edits was ignored without a word, so a person who
   reacted could not tell Kelpie had seen it (seen on ubixshepherd !477). The reaction is now queued and acknowledged

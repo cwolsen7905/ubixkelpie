@@ -327,6 +327,15 @@ final class ProposalReactionServiceTest extends UbixConcreteClassOrEnumTestCase 
         $this->assertNull($service->run('1', 'g/p', 3, 'd1', false, 1));
         $this->assertStringStartsWith('I saw your 👎, but this proposal is already applied', $this->gitlab->notes()['d1'][3]['body']);
 
+        // A thumbs-down on a failed proposal is not told it was "not tried again", nor offered a retry.
+        $this->outcomes->setOutcome('g/p', 3, 'd1', ThreadOutcome::Failed);
+        $this->assertNull($service->run('1', 'g/p', 3, 'd1', false, 1));
+        $down = $this->gitlab->notes()['d1'][4]['body'];
+        $this->assertStringStartsWith('I saw your 👎. This proposal already failed', $down);
+        $this->assertStringContainsString('nothing to drop', $down);
+        $this->assertStringNotContainsString('Triage: retry', $down);
+        $this->outcomes->setOutcome('g/p', 3, 'd1', ThreadOutcome::Applied);
+
         $this->assertNull($service->run('1', 'g/p', 3, 'unknown', true, 1));
         $this->assertArrayNotHasKey('unknown', $this->gitlab->notes());
 

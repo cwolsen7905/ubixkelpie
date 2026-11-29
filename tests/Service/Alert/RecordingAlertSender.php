@@ -35,6 +35,18 @@ final class RecordingAlertSender implements AlertSenderService
     }
 
     /**
+     * Make the next sends fail
+     *
+     * @param int $count How many
+     *
+     * @return void
+     */
+    public function failNext(int $count): void
+    {
+        $this->failFirst = $count;
+    }
+
+    /**
      * {@inheritDoc}
      */
     public function send(string $message): bool

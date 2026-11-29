@@ -113,6 +113,18 @@ final class AlertServiceTest extends UbixConcreteClassOrEnumTestCase implements 
         $this->assertStringContainsString('rejects Kelpie', $sent[0] ?? '');
         $this->assertStringContainsString('work again', $sent[1] ?? '');
 
+        $flaky   = new RecordingAlertSender();
+        $store   = new InMemoryAlertStore();
+        $retried = $this->service($flaky, $store);
+        $retried->failure(AlertCause::ProviderCredits, 'HTTP 402');
+        $flaky->failNext(1);
+        $retried->providerWorks();
+        $kept = count($store->open(AlertCause::provider()));
+        $retried->providerWorks();
+        $this->assertSame(1, $kept);
+        $this->assertCount(2, $flaky->sent());
+        $this->assertSame([], $store->open(AlertCause::provider()));
+
         $quiet = new RecordingAlertSender(5);
         $off   = $this->service($quiet);
         $off->failure(AlertCause::ProviderKey, 'HTTP 401');

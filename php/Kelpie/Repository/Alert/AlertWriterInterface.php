@@ -57,6 +57,16 @@ interface AlertWriterInterface
     public function claimResolve(AlertState $state, string $claim): void;
 
     /**
+     * Give back a closing claim whose recovery post failed, so the next working call tries again
+     *
+     * @param AlertCause $cause The problem
+     * @param string     $claim The caller's token
+     *
+     * @return void
+     */
+    public function releaseResolve(AlertCause $cause, string $claim): void;
+
+    /**
      * Delete a problem the caller has claimed closing
      *
      * @param AlertCause $cause The problem

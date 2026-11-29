@@ -17,7 +17,7 @@ use Throwable;
  *
  * A failure opens the problem (or counts one more); when the failures reach the cause's threshold the alert is posted,
  * once, whichever process gets there first. The first model call that works closes every provider problem, and posts
- * "recovered" for the ones that were posted. A post that fails gives its claim back, so the next failure tries again. Off unless `$enabled` (`KELPIE_ALERTS_ENABLED`), so a process with no
+ * "recovered" for the ones that were posted. A post that fails gives its claim back, so the next failure (or, for a recovery, the next working call) tries again. Off unless `$enabled` (`KELPIE_ALERTS_ENABLED`), so a process with no
  * database (the CI review job) never touches the table. Never throws: alerting must not stop the work it reports on.
  *
  * @see \Kelpie\Tests\Service\Alert\AlertServiceTest PHPUnit test case
@@ -27,11 +27,6 @@ final class AlertService
     public const int DEFAULT_UNREACHABLE_AFTER = 3;
 
     private const int MAX_DETAIL = 200;
-
-    /**
-     * Whether a provider problem may be open; false after a success found none, so a run of successes costs one read
-     */
-    private bool $providerMayBeOpen = true;
 
     /**
      * Constructor
@@ -70,8 +65,7 @@ final class AlertService
         }
 
         try {
-            $this->providerMayBeOpen = true;
-            $claim                   = $this->claim();
+            $claim = $this->claim();
             $this->writer->recordFailure($cause, $detail);
             $this->writer->claimPost($cause, $cause->threshold($this->unreachableAfter), $claim);
             $state = $this->reader->get($cause);
@@ -91,11 +85,13 @@ final class AlertService
     /**
      * A model call worked: every open provider problem is over
      *
+     * One indexed read of a table that is almost always empty, next to a model call that takes seconds.
+     *
      * @return void
      */
     public function providerWorks(): void
     {
-        if (!$this->enabled || !$this->providerMayBeOpen) {
+        if (!$this->enabled) {
             return;
         }
 
@@ -108,13 +104,13 @@ final class AlertService
                     continue;
                 }
 
-                if ($state->posted) {
-                    $this->sender->send($this->recoveredMessage($state));
+                if ($state->posted && !$this->sender->send($this->recoveredMessage($state))) {
+                    // The alert was seen but its recovery was not: keep the row so the next working call posts it
+                    $this->writer->releaseResolve($state->cause, $claim);
+                    continue;
                 }
                 $this->writer->delete($state->cause, $claim);
             }
-
-            $this->providerMayBeOpen = false;
         } catch (Throwable $e) {
             $this->logger->warning('Alert recovery not recorded', ['error' => $e->getMessage()]);
         }

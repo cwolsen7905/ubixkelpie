@@ -113,6 +113,14 @@ final class AlertSqlRepository implements AlertReader, AlertWriter
     /**
      * {@inheritDoc}
      */
+    public function releaseResolve(AlertCause $cause, string $claim): void
+    {
+        $this->sqlService->query('UPDATE ubixkelpie.alerts SET resolved_by = NULL WHERE cause = :cause AND resolved_by = :claim', ['cause' => $cause->value, 'claim' => $claim]);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function delete(AlertCause $cause, string $claim): void
     {
         $this->sqlService->query('DELETE FROM ubixkelpie.alerts WHERE cause = :cause AND resolved_by = :claim', ['cause' => $cause->value, 'claim' => $claim]);

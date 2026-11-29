@@ -63,15 +63,16 @@ final class AlertSqlRepositoryTest extends UbixConcreteClassOrEnumTestCase imple
     public function testClaims(): void
     {
         $sql = $this->createMock(SqlService::class);
-        $sql->expects($this->exactly(3))->method('query')->willReturnCallback(function (string $query, array $parameters): int {
+        $sql->expects($this->exactly(4))->method('query')->willReturnCallback(function (string $query, array $parameters): int {
             $this->assertArrayHasKey('claim', $parameters);
-            $this->assertMatchesRegularExpression('/(posted_by IS NULL|resolved_by IS NULL|resolved_by = :claim)/', $query);
+            $this->assertMatchesRegularExpression('/(posted_by IS NULL|resolved_by IS NULL|resolved_by = :claim|posted_by = :claim)/', $query);
 
             return 1;
         });
         $repository = new AlertSqlRepository($this->createStub(Logger::class), $sql);
 
         $repository->claimPost(AlertCause::ProviderKey, 1, 'a');
+        $repository->releasePost(AlertCause::ProviderKey, 'a');
         $repository->claimResolve(new AlertState(AlertCause::ProviderKey, 1, '2026-11-29 03:00:00'), 'b');
         $repository->delete(AlertCause::ProviderKey, 'b');
     }

@@ -17,7 +17,7 @@ use Throwable;
  *
  * A failure opens the problem (or counts one more); when the failures reach the cause's threshold the alert is posted,
  * once, whichever process gets there first. The first model call that works closes every provider problem, and posts
- * "recovered" for the ones that were posted. Off unless `$enabled` (`KELPIE_ALERTS_ENABLED`), so a process with no
+ * "recovered" for the ones that were posted. A post that fails gives its claim back, so the next failure tries again. Off unless `$enabled` (`KELPIE_ALERTS_ENABLED`), so a process with no
  * database (the CI review job) never touches the table. Never throws: alerting must not stop the work it reports on.
  *
  * @see \Kelpie\Tests\Service\Alert\AlertServiceTest PHPUnit test case
@@ -79,7 +79,10 @@ final class AlertService
                 return;
             }
 
-            $this->sender->send($this->problemMessage($state));
+            if (!$this->sender->send($this->problemMessage($state))) {
+                // Not seen by anyone: give the claim back so the next failure posts it (and no "recovered" follows)
+                $this->writer->releasePost($cause, $claim);
+            }
         } catch (Throwable $e) {
             $this->logger->warning('Alert not recorded', ['cause' => $cause->value, 'error' => $e->getMessage()]);
         }

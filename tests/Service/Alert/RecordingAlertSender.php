@@ -17,6 +17,16 @@ final class RecordingAlertSender implements AlertSenderService
     private array $sent = [];
 
     /**
+     * Constructor
+     *
+     * @param int $failFirst How many sends fail before they work
+     */
+    public function __construct(
+        private int $failFirst = 0,
+    ) {
+    }
+
+    /**
      * @return list<string> What was sent, in order
      */
     public function sent(): array
@@ -29,6 +39,12 @@ final class RecordingAlertSender implements AlertSenderService
      */
     public function send(string $message): bool
     {
+        if ($this->failFirst > 0) {
+            $this->failFirst--;
+
+            return false;
+        }
+
         $this->sent[] = $message;
 
         return true;

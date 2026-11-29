@@ -83,6 +83,17 @@ final class InMemoryAlertStore implements AlertReader, AlertWriter
     /**
      * {@inheritDoc}
      */
+    public function releasePost(AlertCause $cause, string $claim): void
+    {
+        $row = $this->rows[$cause->value] ?? null;
+        if ($row !== null && $row->postedBy === $claim) {
+            $this->rows[$cause->value] = new AlertState($cause, $row->failures, $row->firstFailureAt, $row->detail, false, null, $row->resolvedBy);
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function claimResolve(AlertState $state, string $claim): void
     {
         $row = $this->rows[$state->cause->value] ?? null;

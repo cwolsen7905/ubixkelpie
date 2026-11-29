@@ -37,6 +37,16 @@ interface AlertWriterInterface
     public function claimPost(AlertCause $cause, int $threshold, string $claim): void;
 
     /**
+     * Give back a post claim whose post failed, so the next failure tries again
+     *
+     * @param AlertCause $cause The problem
+     * @param string     $claim The caller's token
+     *
+     * @return void
+     */
+    public function releasePost(AlertCause $cause, string $claim): void;
+
+    /**
      * Claim closing the problem as it was read, when nobody has
      *
      * @param AlertState $state The problem as it was read

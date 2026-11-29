@@ -93,6 +93,34 @@ final class AlertServiceTest extends UbixConcreteClassOrEnumTestCase implements 
     }
 
     /**
+     * A post that fails is tried again on the next failure, and only a post that was seen gets a recovery
+     *
+     * @return void
+     */
+    public function testAFailedPostIsRetried(): void
+    {
+        $sender  = new RecordingAlertSender(1);
+        $service = $this->service($sender);
+
+        $service->failure(AlertCause::ProviderKey, 'HTTP 401');
+        $missed = count($sender->sent());
+        $service->failure(AlertCause::ProviderKey, 'HTTP 401');
+        $service->providerWorks();
+
+        $sent = $sender->sent();
+        $this->assertSame(0, $missed);
+        $this->assertCount(2, $sent);
+        $this->assertStringContainsString('rejects Kelpie', $sent[0] ?? '');
+        $this->assertStringContainsString('work again', $sent[1] ?? '');
+
+        $quiet = new RecordingAlertSender(5);
+        $off   = $this->service($quiet);
+        $off->failure(AlertCause::ProviderKey, 'HTTP 401');
+        $off->providerWorks();
+        $this->assertSame([], $quiet->sent());
+    }
+
+    /**
      * Off: the store is never touched
      *
      * @return void

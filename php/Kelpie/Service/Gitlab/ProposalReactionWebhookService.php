@@ -7,7 +7,6 @@ namespace Kelpie\Service\Gitlab;
 use DateTimeImmutable;
 use Kelpie\DataTransferObject\AutofixJob;
 use Kelpie\Enum\EnqueueOutcome;
-use Kelpie\Enum\ThreadOutcome;
 use Kelpie\Repository\ThreadOutcome\ThreadOutcomeReaderInterface as ThreadOutcomeReader;
 use Kelpie\Service\Autofix\AutofixJobService;
 use Psr\Log\LoggerInterface as Logger;
@@ -84,14 +83,9 @@ final class ProposalReactionWebhookService
         $mrIid     = $this->int($mr, 'iid');
 
         $row = $path === '' || $noteId === 0 ? null : $this->outcomes->getByProposalNote($path, $mrIid, $noteId);
+        // Silent only here: a proposal this Kelpie did not make is another Kelpie's (another environment's) to answer
         if ($row === null) {
             return 'ignored: not a proposal of mine';
-        }
-        if ($row->outcome !== ThreadOutcome::Proposed) {
-            return 'ignored: the proposal is already ' . $row->outcome->value;
-        }
-        if ($name === self::THUMBS_UP && $row->editsJson === '') {
-            return 'ignored: nothing to apply, this proposal has no edits';
         }
         if (!$this->actors->may($projectId, $this->int($user, 'id'), $this->int($mr, 'author_id'))) {
             $this->logger->info('Proposal reaction: not the author or a maintainer', ['mr_iid' => $mrIid, 'project_path' => $path]);
@@ -101,7 +95,8 @@ final class ProposalReactionWebhookService
         if (!$this->enabled) {
             return 'skipped: autofix disabled';
         }
-
+        // A proposal that is no longer open, or has nothing to apply, is still queued: the worker answers on the thread
+        // with why it cannot act, so a person who reacted is never left without a reply
         $source    = $name === self::THUMBS_UP ? AutofixJob::APPLY : AutofixJob::DECLINE;
         [$outcome] = $this->jobs->pendingJob(new AutofixJob($path, $mrIid, $row->headSha, $source, $row->discussionId), new DateTimeImmutable());
 

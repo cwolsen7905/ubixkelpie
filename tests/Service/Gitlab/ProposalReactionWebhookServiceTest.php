@@ -94,14 +94,14 @@ final class ProposalReactionWebhookServiceTest extends UbixConcreteClassOrEnumTe
     }
 
     /**
-     * A thumbs-up on a proposal with no edits has nothing to apply
+     * A thumbs-up on a proposal with no edits is queued too, so the worker says there is nothing to apply
      *
      * @return void
      */
-    public function testThumbsUpWithNoEditsQueuesNothing(): void
+    public function testThumbsUpWithNoEditsIsQueuedForAnAnswer(): void
     {
-        $this->assertStringContainsString('nothing to apply', $this->service(editsJson: '')->handle($this->payload()));
-        $this->assertCount(0, $this->inserts);
+        $this->assertStringStartsWith('queued: apply', $this->service(editsJson: '')->handle($this->payload()));
+        $this->assertCount(1, $this->inserts);
     }
 
     /**
@@ -146,16 +146,17 @@ final class ProposalReactionWebhookServiceTest extends UbixConcreteClassOrEnumTe
     }
 
     /**
-     * A proposal already applied, declined or reopened is not acted on twice
+     * A reaction to a proposal that is no longer open is still queued, so the worker answers on the thread instead of
+     * leaving the person with no reply; a stranger's reaction to one is still ignored
      *
      * @return void
      */
-    public function testAProposalThatIsNoLongerOpenIsIgnored(): void
+    public function testAProposalThatIsNoLongerOpenIsQueuedForAnAnswer(): void
     {
-        $result = $this->service(outcome: ThreadOutcome::Applied)->handle($this->payload());
+        $this->assertStringStartsWith('queued: apply', $this->service(outcome: ThreadOutcome::Failed)->handle($this->payload()));
+        $this->assertCount(1, $this->inserts);
 
-        $this->assertStringContainsString('already applied', $result);
-        $this->assertCount(0, $this->inserts);
+        $this->assertStringContainsString('not the MR author or a maintainer', $this->service(outcome: ThreadOutcome::Failed, level: 30)->handle($this->payload(userId: 6)));
     }
 
     /**

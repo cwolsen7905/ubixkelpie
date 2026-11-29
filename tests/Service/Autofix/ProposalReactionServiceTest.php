@@ -307,22 +307,54 @@ final class ProposalReactionServiceTest extends UbixConcreteClassOrEnumTestCase 
     }
 
     /**
-     * A proposal that was already applied, declined or never recorded is not acted on again
+     * A proposal no longer open is not acted on again, but the reaction is answered on the thread with why; one this
+     * Kelpie never recorded is left to whoever made it, with no reply
      *
      * @return void
      */
-    public function testAProposalNotOpenIsLeftAlone(): void
+    public function testAProposalNotOpenIsAnsweredNotActedOn(): void
     {
         $service = $this->service();
-        $this->outcomes->setOutcome('g/p', 3, 'd1', ThreadOutcome::Applied);
+        $this->outcomes->setOutcome('g/p', 3, 'd1', ThreadOutcome::Failed);
 
         $this->assertNull($service->run('1', 'g/p', 3, 'd1', true, 1));
+        $notes = $this->gitlab->notes()['d1'];
+        $this->assertCount(3, $notes);
+        $this->assertStringStartsWith('I saw your 👍, but this proposal already failed', $notes[2]['body']);
+        $this->assertStringContainsString('`Triage: retry`', $notes[2]['body']);
+
+        $this->outcomes->setOutcome('g/p', 3, 'd1', ThreadOutcome::Applied);
         $this->assertNull($service->run('1', 'g/p', 3, 'd1', false, 1));
+        $this->assertStringStartsWith('I saw your 👎, but this proposal is already applied', $this->gitlab->notes()['d1'][3]['body']);
+
+        // A thumbs-down on a failed proposal is not told it was "not tried again", nor offered a retry.
+        $this->outcomes->setOutcome('g/p', 3, 'd1', ThreadOutcome::Failed);
+        $this->assertNull($service->run('1', 'g/p', 3, 'd1', false, 1));
+        $down = $this->gitlab->notes()['d1'][4]['body'];
+        $this->assertStringStartsWith('I saw your 👎. This proposal already failed', $down);
+        $this->assertStringContainsString('nothing to drop', $down);
+        $this->assertStringNotContainsString('Triage: retry', $down);
+        $this->outcomes->setOutcome('g/p', 3, 'd1', ThreadOutcome::Applied);
+
         $this->assertNull($service->run('1', 'g/p', 3, 'unknown', true, 1));
+        $this->assertArrayNotHasKey('unknown', $this->gitlab->notes());
 
         $this->assertSame(ThreadOutcome::Applied, $this->row()->outcome);
         $this->assertSame($this->sha, trim($this->git($this->remote, ['rev-parse', 'refs/heads/feat/x'])));
-        $this->assertCount(2, $this->gitlab->notes()['d1']);
+    }
+
+    /**
+     * A thumbs-up on a proposal with no edits is answered on the thread, and nothing is pushed
+     *
+     * @return void
+     */
+    public function testAThumbsUpWithNoEditsIsAnswered(): void
+    {
+        $this->outcomes->record($this->record(''));
+
+        $this->assertNull($this->service()->run('1', 'g/p', 3, 'd1', true, 1));
+        $this->assertStringStartsWith('I saw your 👍, but this proposal has no edits to apply', $this->gitlab->notes()['d1'][2]['body']);
+        $this->assertSame($this->sha, trim($this->git($this->remote, ['rev-parse', 'refs/heads/feat/x'])));
     }
 
     /**

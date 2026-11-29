@@ -3,11 +3,15 @@
 declare(strict_types=1);
 
 use DI\Container;
+use GuzzleHttp\Client;
 use Kelpie\Agent\ClaudeCliFixerAgent;
 use Kelpie\Agent\FixerAgentInterface as FixerAgent;
 use Kelpie\DataTransferObject\AutofixSettings;
 use Kelpie\OpenRouter\OpenRouterClient;
 use Kelpie\OpenRouter\Review\ReviewChatClient;
+use Kelpie\Repository\Alert\AlertReaderInterface as AlertReader;
+use Kelpie\Repository\Alert\AlertSqlRepository;
+use Kelpie\Repository\Alert\AlertWriterInterface as AlertWriter;
 use Kelpie\Repository\IssueTriageJob\IssueTriageJobReaderInterface as IssueTriageJobReader;
 use Kelpie\Repository\IssueTriageJob\IssueTriageJobSqlRepository;
 use Kelpie\Repository\IssueTriageJob\IssueTriageJobWriterInterface as IssueTriageJobWriter;
@@ -25,8 +29,14 @@ use Kelpie\Sandbox\ProcessReaperInterface as ProcessReaper;
 use Kelpie\Sandbox\ProcessRunnerInterface as ProcessRunner;
 use Kelpie\Sandbox\ProcOpenProcessRunner;
 use Kelpie\Sandbox\RemoteGateExecutor;
+use Kelpie\Service\Alert\AlertSenderServiceInterface as AlertSenderService;
+use Kelpie\Service\Alert\AlertService;
+use Kelpie\Service\Alert\AlertWebhookSourceServiceInterface as AlertWebhookSourceService;
+use Kelpie\Service\Alert\DiscordAlertSenderService;
+use Kelpie\Service\Alert\VaultAlertWebhookSourceService;
 use Kelpie\Service\Autofix\AutofixSettingsService;
 use Ubix\HttpClient\CurlHttpClient;
+use Ubix\Service\Vault\VaultService;
 
 use function DI\autowire;
 use function DI\factory;
@@ -78,13 +88,37 @@ return static function (): Container {
     // A model call takes far longer than the shared client's 5 s default (which GitLab keeps), so
     // OpenRouter gets its own client; the total is OPENROUTER_HTTP_TIMEOUT seconds, inside the review job's 15 minutes.
     // The review's tool loop talks through ReviewChatClient, not OpenRouterClient, so both get it.
+    // The operators' alerts (credits, key, provider unreachable): off unless KELPIE_ALERTS_ENABLED, so the CI review
+    // job, which has no database, never touches the table. The webhook is read from uBixVault when the first alert is sent.
+    $unreachableAfter = (int) getenv('KELPIE_ALERTS_UNREACHABLE_AFTER');
+    // The uBixVault client, built as the framework's bootstrap builds it, with a short timeout: an alert never waits long.
+    $container->set(VaultService::class, autowire(VaultService::class)->constructorParameter('httpClient', autowire(Client::class)->constructorParameter('config', ['timeout' => 10])));
+    $container->set(AlertReader::class, autowire(AlertSqlRepository::class));
+    $container->set(AlertWriter::class, autowire(AlertSqlRepository::class));
+    $container->set(AlertSenderService::class, autowire(DiscordAlertSenderService::class));
+    $container->set(
+        AlertWebhookSourceService::class,
+        autowire(VaultAlertWebhookSourceService::class)
+            ->constructorParameter('override', (string) getenv('KELPIE_ALERTS_WEBHOOK_URL'))
+            ->constructorParameter('vaultAddress', rtrim((string) getenv('VAULT_ADDR'), '/'))
+            ->constructorParameter('vaultRole', (string) getenv('VAULT_K8S_ROLE')),
+    );
+    $container->set(
+        AlertService::class,
+        autowire(AlertService::class)
+            ->constructorParameter('enabled', in_array(strtolower((string) getenv('KELPIE_ALERTS_ENABLED')), ['1', 'true', 'yes', 'on'], true))
+            ->constructorParameter('tier', (string) getenv('KELPIE_ALERTS_TIER'))
+            ->constructorParameter('unreachableAfter', $unreachableAfter > 0 ? $unreachableAfter : AlertService::DEFAULT_UNREACHABLE_AFTER),
+    );
+
     $timeout = (int) getenv('OPENROUTER_HTTP_TIMEOUT');
     foreach ([OpenRouterClient::class, ReviewChatClient::class] as $class) {
-        $container->set(
-            $class,
-            autowire($class)
-                ->constructorParameter('httpClient', autowire(CurlHttpClient::class)->constructorParameter('timeout', $timeout > 0 ? $timeout : 150)),
-        );
+        $client = autowire($class)
+            ->constructorParameter('httpClient', autowire(CurlHttpClient::class)->constructorParameter('timeout', $timeout > 0 ? $timeout : 150));
+        if ($class === OpenRouterClient::class) {
+            $client = $client->constructorParameter('alerts', get(AlertService::class));
+        }
+        $container->set($class, $client);
     }
 
     return $container;

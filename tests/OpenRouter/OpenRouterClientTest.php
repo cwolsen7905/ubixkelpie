@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace Kelpie\Tests\OpenRouter;
 
+use Kelpie\Enum\AlertCause;
 use Kelpie\OpenRouter\OpenRouterClient;
+use Kelpie\Service\Alert\AlertService;
+use Kelpie\Tests\Repository\Alert\InMemoryAlertStore;
+use Kelpie\Tests\Service\Alert\RecordingAlertSender;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\Response as Psr7Response;
 use Psr\Http\Client\ClientInterface as HttpClient;
@@ -22,6 +26,8 @@ use Ubix\Tests\UbixConcreteClassOrEnumTestCaseInterface as IUbixConcreteClassOrE
  * - The request goes to chat/completions with a bearer key, the model and both messages
  * - The assistant's text is returned from a recorded response
  * - Every failure (no key, HTTP error, bad body, no content) is null, never an exception
+ * - With alerts: 402 is credits, 401/403 and no key are the key, 5xx/408/transport are unreachable, other errors are
+ *   nothing; any answer but 5xx/408 starts a run of unreachable again, and a 200 ends every problem
  *
  * @coversDefaultClass \Kelpie\OpenRouter\OpenRouterClient
  */
@@ -156,6 +162,56 @@ final class OpenRouterClientTest extends UbixConcreteClassOrEnumTestCase impleme
         $client = new OpenRouterClient($this->createStub(Logger::class), $httpClient, new Psr17Factory(), new Psr17Factory(), new JsonService($this->createStub(Logger::class)));
 
         $this->assertNull($client->complete('m', 's', 'u'));
+    }
+
+    /**
+     * How each answer is reported to the alerts
+     *
+     * @return void
+     */
+    public function testAnswersAreReportedToAlerts(): void
+    {
+        $store  = new InMemoryAlertStore();
+        $alerts = new AlertService($this->createStub(Logger::class), $store, $store, new RecordingAlertSender(), true, 'dev', 3);
+        $call   = function (Psr7Response|HttpClientException $answer) use ($alerts): void {
+            $httpClient = $this->createStub(HttpClient::class);
+            if ($answer instanceof HttpClientException) {
+                $httpClient->method('sendRequest')->willThrowException($answer);
+            } else {
+                $httpClient->method('sendRequest')->willReturn($answer);
+            }
+            (new OpenRouterClient($this->createStub(Logger::class), $httpClient, new Psr17Factory(), new Psr17Factory(), new JsonService($this->createStub(Logger::class)), $alerts))->chat('m', 's', 'u');
+        };
+        $causes = static function (InMemoryAlertStore $store): array {
+            $found = [];
+            foreach ($store->open(AlertCause::provider()) as $state) {
+                $found[$state->cause->value] = $state->failures;
+            }
+
+            return $found;
+        };
+
+        $call(new Psr7Response(402, [], '{"error":"credits"}'));
+        $call(new Psr7Response(401));
+        $call(new Psr7Response(429));
+        $call(new Psr7Response(404));
+        $call(new Psr7Response(503));
+        $call(new HttpClientException('timeout'));
+        $call(new Psr7Response(408));
+        $this->assertSame(['provider_credits' => 1, 'provider_key' => 1, 'provider_unreachable' => 3], $causes($store));
+
+        $call(new Psr7Response(200, [], '{"choices":[{"message":{"content":"{}"}}]}'));
+        $this->assertSame([], $causes($store));
+
+        $call(new Psr7Response(503));
+        $call(new Psr7Response(503));
+        $call(new Psr7Response(429));
+        $call(new Psr7Response(503));
+        $this->assertSame(['provider_unreachable' => 1], $causes($store));
+
+        putenv('OPENROUTER_API_KEY');
+        $call(new Psr7Response(200));
+        $this->assertSame(['provider_key' => 1, 'provider_unreachable' => 1], $causes($store));
     }
 
     /**

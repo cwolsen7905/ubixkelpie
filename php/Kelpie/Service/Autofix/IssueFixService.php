@@ -78,6 +78,7 @@ final class IssueFixService
      * @param string                   $gateLabel    The label a Developer adds to ask for a fix
      * @param ?string                  $target       The branch the fix starts from and the merge request goes to; null for the
      *                                               project's first triage branch (`main` in a trunk repo, else `dev`)
+     * @param ?FormatService           $formatter    Formats the files the fix changed before the gate; null formats nothing
      */
     public function __construct(
         private readonly Logger $logger,
@@ -94,6 +95,7 @@ final class IssueFixService
         private readonly string $reviewer = '',
         private readonly string $gateLabel = 'kelpie::fix',
         private readonly ?string $target = null,
+        private readonly ?FormatService $formatter = null,
     ) {
     }
 
@@ -223,6 +225,14 @@ final class IssueFixService
         }
         if ($changes->paths === []) {
             return $this->handOff($issues, $project, $iid, 'the edits changed nothing.');
+        }
+        $unformatted = $this->formatter?->format($directory, $changes->paths);
+        if ($unformatted !== null) {
+            return $this->handOff($issues, $project, $iid, lcfirst($unformatted));
+        }
+        $changes = $this->formatter === null ? $changes : $this->checkout->stageAndMeasure();
+        if ($changes === null) {
+            return $this->handOff($issues, $project, $iid, 'git could not measure the formatted edits.');
         }
 
         $checked = $this->safetyPolicy->withTargetBranches($config->triageBranches)->apply(

@@ -101,6 +101,21 @@ Anything else is left out of the round and the thread says why. The safety polic
 paths (CI, migrations, secrets, lock files, tool configuration, manifests) are refused whatever
 the list says.
 
+## Formatting
+
+Before the gate, the round's changed files go through their language's formatter in the checkout, and what it writes
+is what is measured, gated and committed. By default that is `gofmt -w` for `.go` files (the image carries `gofmt`);
+`KELPIE_FORMATTERS` on the worker sets the list: `ext[,ext]=program args;...`, for example
+`go=gofmt -w;py,pyi=black -q`, or `off` for none. The files are appended to the command as `./path`.
+
+A formatter that fails (a file it cannot parse) or cannot be started refuses the round: nothing is pushed and each
+thread says which program and files, so Kelpie never pushes code it could not format. An issue fix does the same
+before its gate. The proposal's diff is the model's edit, so the pushed commit can differ from it by formatting.
+
+The formatter runs in the worker, not the gate pod, because it writes the checkout. List only formatters that run no
+code from the repository they format: `gofmt` only parses; a formatter that loads a JavaScript or PHP configuration
+file would run the repository's code next to the worker's secrets.
+
 ## The gate
 
 The round runs the project's gate: its `gate_command` (from the `projects` row), else

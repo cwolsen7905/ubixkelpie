@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A fix is formatted before Kelpie pushes it.** An autofix pushed Go code that was not gofmt'd, and the merge
+  request's CI failed on it. A push round (and an issue fix) now runs the language formatter on the files it changed
+  before the gate and the commit: `gofmt -w` for Go by default, now in the image, and any list through
+  `KELPIE_FORMATTERS` (`ext=program args;...`, or `off`). A formatter that fails or cannot be started refuses the
+  push and the thread says why, so Kelpie never pushes code it could not format (docs/autofix/push-mode.md).
+
 - **Triage reads the code a thread names, and looks before it asks.** Triage of a review thread saw only the lines
   around the thread's own line, so it asked the person for code it could have read, and judged a finding about HTTP
   middleware from the handler alone. It is now also shown the other files the finding and the replies name, and the

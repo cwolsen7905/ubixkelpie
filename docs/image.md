@@ -6,6 +6,10 @@ Built from `Dockerfile` on the uBixCore PHP runtime (Alpine, nginx + PHP-FPM, po
 
 - The app code and its Composer dependencies (from `composer.lock`, no dev packages).
 - `git`.
+- **`gofmt`**, copied alone from the official `golang` Alpine image (`GO_IMAGE`, default `golang:1.26-alpine`). An
+  autofix runs it on the Go files it changed before it commits (`FormatService`, docs/autofix/push-mode.md); without it
+  a Go fix is refused, not pushed unformatted. The build runs it once, so an image without a working binary does not
+  build.
 - Node.js and npm, and the **`claude` CLI** (`@anthropic-ai/claude-code`), which the issue
   fixer shells out to. It is installed through npm because the native installer targets glibc
   and the base image is musl.
@@ -31,4 +35,5 @@ uBixVault, like every other secret.
 
 ```bash
 docker run --rm --entrypoint claude <image> --version
+docker run --rm --entrypoint sh <image> -c "printf 'package p\\n' | gofmt"
 ```

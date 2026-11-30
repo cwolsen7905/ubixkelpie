@@ -21,7 +21,8 @@ use Throwable;
  * Every fix is applied in one scratch checkout at the head it was made at. A fix may edit the files the MR already
  * changes, test files, and files its thread names by path (a finding that says "the brief in `internal/x.go` was not
  * updated"); a fix that edits any other file is left out, and so is one whose edits no longer apply. The rest go
- * through the project's gate together (its `gate_command`, `make check`, or the PHP gate; `ci` leaves it to the merge
+ * through the language formatter (`FormatService`: gofmt for Go by default; a file it cannot format fails the round)
+ * and then the project's gate together (its `gate_command`, `make check`, or the PHP gate; `ci` leaves it to the merge
  * request pipeline, and the replies say so).
  * A green gate gives one `fix(review)` commit with a `Thread:` line for each thread, pushed once and never forced. Each
  * fixed thread then gets a `Fixed:` reply with the commit, and is resolved only when Kelpie opened it. With a pipeline
@@ -48,6 +49,7 @@ final class PushRoundService
      * @param DiscussionWriter      $writer      GitLab, as the bot
      * @param ReplyService          $replies     Posts the replies
      * @param EditApplyService      $editApply   Applies the edits
+     * @param FormatService         $formatter   Formats the files the round changed, before the gate and the commit
      * @param Checkout              $checkout    The scratch checkout and the push
      * @param IssueGateService      $gate        Runs the project's gate on the result
      * @param ThreadOutcomeWriter   $outcomes    Where each proposal's fate is written
@@ -61,6 +63,7 @@ final class PushRoundService
         private readonly DiscussionWriter $writer,
         private readonly ReplyService $replies,
         private readonly EditApplyService $editApply,
+        private readonly FormatService $formatter,
         private readonly Checkout $checkout,
         private readonly IssueGateService $gate,
         private readonly ThreadOutcomeWriter $outcomes,
@@ -201,6 +204,17 @@ final class PushRoundService
             $this->failAll($project, $projectPath, $mrIid, $pushing, 'The edits change nothing now. Nothing was pushed.');
 
             return null;
+        }
+        // Formatted before it is measured, gated and committed: CI that checks formatting would fail the push otherwise
+        $unformatted = $this->formatter->format($this->checkout->directory(), $changes->paths);
+        if ($unformatted !== null) {
+            $this->failAll($project, $projectPath, $mrIid, $pushing, $unformatted . ' Nothing was pushed.');
+
+            return null;
+        }
+        $changes = $this->checkout->stageAndMeasure();
+        if ($changes === null) {
+            return 'git could not stage the formatted edits';
         }
         if ($cap !== null && $cap->linesOver($changes->changedLines)) {
             // Too big for me to push unasked: the proposals stay open, each for its own thumbs-up

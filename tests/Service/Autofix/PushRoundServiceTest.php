@@ -14,6 +14,7 @@ use Kelpie\Sandbox\LocalGateExecutor;
 use Kelpie\Sandbox\ProcessRunnerInterface as ProcessRunner;
 use Kelpie\Sandbox\ProcOpenProcessRunner;
 use Kelpie\Service\Autofix\EditApplyService;
+use Kelpie\Service\Autofix\FormatService;
 use Kelpie\Service\Autofix\IssueGateService;
 use Kelpie\Service\Autofix\PipelineWatchService;
 use Kelpie\Service\Autofix\PushRoundCapService;
@@ -41,6 +42,7 @@ use Ubix\Tests\UbixConcreteClassOrEnumTestCaseInterface as IUbixConcreteClassOrE
  * - A red gate pushes nothing and fails every thread of the round
  * - A moved head, a closed MR, a fork and a protected branch push nothing
  * - A rejected push or an unreadable MR is returned for a retry and sets nothing
+ * - The round's files go through their formatter before the commit; a formatter that fails pushes nothing and says why
  * - With a watcher, a pushed commit whose pipeline failed, or could not be built from the CI configuration, gets a
  *   reply that says so instead of `Fixed:`, and no thread is resolved; a green pipeline is named in the Fixed reply
  *
@@ -99,6 +101,40 @@ final class PushRoundServiceTest extends UbixConcreteClassOrEnumTestCase impleme
             $this->assertStringStartsWith('Fixed: [`' . $pushed . '`](https://gitlab.test/g/p/-/commit/' . $pushed . ')', $this->lastNote($id));
         }
         $this->assertSame(['d2'], $this->gitlab->resolved());
+    }
+
+    /**
+     * The formatter for an extension runs on the round's files of it, and what it wrote is what is pushed
+     *
+     * @return void
+     */
+    public function testTheFormatterRunsBeforeTheCommit(): void
+    {
+        $upper = ['php', '-r', 'foreach (array_slice($argv, 1) as $f) { file_put_contents($f, strtoupper((string) file_get_contents($f))); }'];
+
+        $this->assertNull($this->service(formatters: ['txt' => $upper])->run('1', 'g/p', 3, $this->sha, $this->fixes(), 1));
+
+        $pushed = trim($this->git($this->remote, ['rev-parse', 'refs/heads/feat/x']));
+        $this->assertSame('TWO', $this->git($this->remote, ['show', $pushed . ':a.txt']));
+        $this->assertSame('BETA', $this->git($this->remote, ['show', $pushed . ':b.txt']));
+        $this->assertStringStartsWith('Fixed:', $this->lastNote('d1'));
+    }
+
+    /**
+     * A formatter that fails (a syntax error) pushes nothing, and every thread is told why
+     *
+     * @return void
+     */
+    public function testAFailedFormatterPushesNothing(): void
+    {
+        $this->assertNull($this->service(formatters: ['txt' => ['php', '-r', 'fwrite(STDERR, "a.txt:1:1: expected declaration"); exit(2);']])->run('1', 'g/p', 3, $this->sha, $this->fixes(), 1));
+
+        $this->assertSame($this->sha, trim($this->git($this->remote, ['rev-parse', 'refs/heads/feat/x'])));
+        $this->assertSame([], $this->gateRunner->calls());
+        foreach (['d1', 'd2'] as $id) {
+            $this->assertSame(ThreadOutcome::Failed, $this->row($id)->outcome);
+            $this->assertStringContainsString('`php` could not format `a.txt`, `b.txt`: a.txt:1:1: expected declaration. I do not push code I could not format. Nothing was pushed.', $this->lastNote($id));
+        }
     }
 
     /**
@@ -546,13 +582,14 @@ final class PushRoundServiceTest extends UbixConcreteClassOrEnumTestCase impleme
     /**
      * Build the service: real git against the local remote, the fake GitLab and a scripted gate
      *
-     * @param ?ProcessRunner $gate        What runs the gate's steps, a scripted green one by default
-     * @param ?string        $gateCommand The project's gate command
-     * @param bool           $pipelines   Whether to watch the pushed commit's pipeline (no real waiting)
+     * @param ?ProcessRunner              $gate        What runs the gate's steps, a scripted green one by default
+     * @param ?string                     $gateCommand The project's gate command
+     * @param array<string, list<string>> $formatters  The formatters, none by default
+     * @param bool                        $pipelines   Whether to watch the pushed commit's pipeline (no real waiting)
      *
      * @return PushRoundService
      */
-    private function service(?ProcessRunner $gate = null, ?string $gateCommand = null, bool $pipelines = false): PushRoundService
+    private function service(?ProcessRunner $gate = null, ?string $gateCommand = null, array $formatters = [], bool $pipelines = false): PushRoundService
     {
         $logger = $this->createStub(Logger::class);
         $writer = $this->gitlab->writer($logger);
@@ -563,6 +600,7 @@ final class PushRoundServiceTest extends UbixConcreteClassOrEnumTestCase impleme
             $writer,
             new ReplyService($logger, $writer, 'kelpie-bot'),
             new EditApplyService($logger),
+            new FormatService($logger, new ProcOpenProcessRunner($logger), $formatters),
             new Checkout($logger, new ProcOpenProcessRunner($logger), 'tok-not-real'),
             new IssueGateService($logger, new GateRunner($logger, $runner, new LocalGateExecutor($logger, $runner))),
             $this->outcomes,

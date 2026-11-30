@@ -40,6 +40,8 @@ final readonly class AutofixSettings implements Dto
      * @param string[] $skipAuthors   Authors the sweep ignores
      * @param string[] $skipBranches  Branch prefixes the sweep ignores
      * @param bool     $agentEnabled  Whether the fixing agent is tried when the propose model has no usable edit
+     * @param string   $pushToken     The token fixes are cloned and pushed with, when not the bot's (`KELPIE_PUSH_GITLAB_TOKEN`); its account starts the pushed commit's pipeline
+     * @param int      $pipelineWait  Seconds a push round waits for the pushed commit's pipeline before it replies; 0 replies at once
      */
     public function __construct(
         public string $apiUrl = '',
@@ -58,6 +60,8 @@ final readonly class AutofixSettings implements Dto
         public array $skipAuthors = [],
         public array $skipBranches = [],
         public bool $agentEnabled = false,
+        public string $pushToken = '',
+        public int $pipelineWait = 0,
     ) {
     }
 }

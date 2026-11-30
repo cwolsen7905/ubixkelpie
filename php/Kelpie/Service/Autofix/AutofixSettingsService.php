@@ -49,12 +49,50 @@ final class AutofixSettingsService
             fixerModel:    (string) (getenv('KELPIE_FIXER_MODEL') ?: AutofixSettings::DEFAULT_MODEL),
             openRouterKey: (string) getenv('OPENROUTER_API_KEY'),
             composerAuth:  (string) getenv('COMPOSER_AUTH'),
+            formatters:    $this->formatters(getenv('KELPIE_FORMATTERS')),
             sweepMaxRuns:  (int) (getenv('KELPIE_SWEEP_MAX_RUNS') ?: AutofixSettings::DEFAULT_SWEEP_RUNS),
             botUsername:   (string) (getenv('KELPIE_BOT_USERNAME') ?: AutofixSettings::DEFAULT_BOT),
             skipAuthors:   $this->csv((string) getenv('KELPIE_SKIP_AUTHORS')),
             skipBranches:  $this->csv((string) getenv('KELPIE_SKIP_BRANCHES')),
             agentEnabled:  getenv('KELPIE_FIXER_AGENT') !== 'off',
         );
+    }
+
+    /**
+     * The formatters from `KELPIE_FORMATTERS`: `go=gofmt -w;py,pyi=black -q`, extension(s) = program and arguments
+     *
+     * Unset or empty keeps the default (gofmt for Go); `off` formats nothing. An entry that does not parse is skipped.
+     *
+     * @param string|false $raw The raw value
+     *
+     * @return array<string, list<string>>
+     */
+    private function formatters(string|false $raw): array
+    {
+        $raw = $raw === false ? '' : trim($raw);
+        if ($raw === '') {
+            return AutofixSettings::DEFAULT_FORMATTERS;
+        }
+        if (strtolower($raw) === 'off') {
+            return [];
+        }
+
+        $formatters = [];
+        foreach (explode(';', $raw) as $entry) {
+            $pair = explode('=', $entry, 2);
+            $argv = preg_split('/\s+/', trim($pair[1] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            if ($argv === []) {
+                continue;
+            }
+            foreach (explode(',', $pair[0]) as $extension) {
+                $extension = strtolower(trim($extension, " \t."));
+                if (preg_match('/^[a-z0-9]+$/', $extension) === 1) {
+                    $formatters[$extension] = $argv;
+                }
+            }
+        }
+
+        return $formatters;
     }
 
     /**

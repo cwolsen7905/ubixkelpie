@@ -18,6 +18,7 @@ use Kelpie\Sandbox\LocalGateExecutor;
 use Kelpie\Sandbox\ProcOpenProcessRunner;
 use Kelpie\Service\Autofix\AutofixJobService;
 use Kelpie\Service\Autofix\EditApplyService;
+use Kelpie\Service\Autofix\FormatService;
 use Kelpie\Service\Autofix\IssueGateService;
 use Kelpie\Service\Autofix\PushRoundBatchService;
 use Kelpie\Service\Autofix\PushRoundCapService;
@@ -385,6 +386,7 @@ final class PushRoundBatchServiceTest extends UbixConcreteClassOrEnumTestCase im
                 $writer,
                 $replies,
                 new EditApplyService($logger),
+                new FormatService($logger, new ScriptedProcessRunner(), []),
                 new Checkout($logger, new ProcOpenProcessRunner($logger), 'tok-not-real'),
                 new IssueGateService($logger, new GateRunner($logger, $this->gateRunner, new LocalGateExecutor($logger, $this->gateRunner))),
                 $this->outcomes,

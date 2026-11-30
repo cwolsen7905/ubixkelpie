@@ -27,6 +27,7 @@ final class AutofixSettingsServiceTest extends UbixConcreteClassOrEnumTestCase i
         'GITLAB_API_URL', 'KELPIE_BOT_GITLAB_TOKEN', 'GITLAB_API_TOKEN', 'KELPIE_AUTOFIX_ENABLED', 'KELPIE_AUTOFIX_PROJECTS',
         'CI_PROJECT_ID', 'CI_PROJECT_PATH', 'KELPIE_CLAIM_TTL_SECONDS', 'KELPIE_GIT_BASE_URL', 'KELPIE_FIXER_MODEL', 'KELPIE_FIXER_AGENT',
         'OPENROUTER_API_KEY', 'COMPOSER_AUTH', 'KELPIE_SWEEP_MAX_RUNS', 'KELPIE_BOT_USERNAME', 'KELPIE_SKIP_AUTHORS', 'KELPIE_SKIP_BRANCHES',
+        'KELPIE_FORMATTERS',
     ];
 
     /**
@@ -55,6 +56,21 @@ final class AutofixSettingsServiceTest extends UbixConcreteClassOrEnumTestCase i
         $this->assertSame(5, $settings->sweepMaxRuns);
         $this->assertSame('kelpie-bot', $settings->botUsername);
         $this->assertTrue($settings->agentEnabled);
+        $this->assertSame(['go' => ['gofmt', '-w']], $settings->formatters);
+    }
+
+    /**
+     * KELPIE_FORMATTERS: extensions = program and arguments, separated by semicolons; `off` formats nothing; junk is skipped
+     *
+     * @return void
+     */
+    public function testFormatters(): void
+    {
+        putenv('KELPIE_FORMATTERS=go=gofmt -s -w; .py, PYI = black -q ;bad entry;=x;rs=');
+        $this->assertSame(['go' => ['gofmt', '-s', '-w'], 'py' => ['black', '-q'], 'pyi' => ['black', '-q']], $this->settings()->formatters);
+
+        putenv('KELPIE_FORMATTERS=off');
+        $this->assertSame([], $this->settings()->formatters);
     }
 
     /**

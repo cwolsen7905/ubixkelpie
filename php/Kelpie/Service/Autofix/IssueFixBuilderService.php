@@ -74,6 +74,7 @@ final class IssueFixBuilderService
             $this->settings,
             $this->reviewer ?? (string) getenv('KELPIE_FIX_REVIEWER'),
             $this->gateLabel ?? ((string) getenv('KELPIE_AUTOFIX_GATE_LABEL') ?: 'kelpie::fix'),
+            formatter: new FormatService($this->logger, $this->processRunner, $this->settings->formatters),
         );
     }
 }

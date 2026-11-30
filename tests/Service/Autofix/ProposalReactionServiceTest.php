@@ -14,6 +14,7 @@ use Kelpie\Sandbox\LocalGateExecutor;
 use Kelpie\Sandbox\ProcessRunnerInterface as ProcessRunner;
 use Kelpie\Sandbox\ProcOpenProcessRunner;
 use Kelpie\Service\Autofix\EditApplyService;
+use Kelpie\Service\Autofix\FormatService;
 use Kelpie\Service\Autofix\IssueGateService;
 use Kelpie\Service\Autofix\ProposalReactionService;
 use Kelpie\Service\Autofix\PushRoundService;
@@ -499,6 +500,7 @@ final class ProposalReactionServiceTest extends UbixConcreteClassOrEnumTestCase 
                 $writer,
                 $replies,
                 new EditApplyService($logger),
+                new FormatService($logger, new ScriptedProcessRunner(), []),
                 new Checkout($logger, new ProcOpenProcessRunner($logger), 'tok-not-real'),
                 new IssueGateService($logger, new GateRunner($logger, $gate ?? $this->gateRunner, new LocalGateExecutor($logger, $gate ?? $this->gateRunner))),
                 $this->outcomes,

@@ -108,6 +108,7 @@ final class ProposalReactionBuilderService
             $writer,
             $replies,
             new EditApplyService($this->logger),
+            new FormatService($this->logger, $this->processRunner, $this->settings->formatters),
             new Checkout($this->logger, $this->processRunner, $this->settings->botToken),
             new IssueGateService($this->logger, new GateRunner($this->logger, $this->processRunner, $this->gateExecutor, $this->settings->composerAuth)),
             $this->outcomes,

@@ -5,6 +5,9 @@
 # The uBixCore PHP runtime (nginx + PHP-FPM + memcache(d), Alpine, port 8080).
 # Public by default; override BASE_IMAGE at build time to use a private mirror.
 ARG BASE_IMAGE=ghcr.io/ubixsys/ubixcore-php:8.5
+# gofmt for the formatter a fix's Go files go through before Kelpie pushes them (docs/image.md). Bump deliberately.
+ARG GO_IMAGE=golang:1.26-alpine
+FROM ${GO_IMAGE} AS go
 FROM ${BASE_IMAGE}
 ARG APP_NAME=HelloApi
 ENV APP_NAME=${APP_NAME}
@@ -20,6 +23,9 @@ RUN apk add --no-cache git make nodejs npm \
  && npm cache clean --force \
  && claude --version \
  && mkdir -p /web && chown -R www:www /web && chmod -R 0755 /web
+# gofmt alone (Alpine-built, like the base): it only parses, and runs no code of the repository it formats.
+COPY --from=go /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+RUN printf 'package p\n' | gofmt >/dev/null
 # nginx site for /web/public (the base image's default config serves nothing useful)
 COPY config/devops/nginx.conf /etc/nginx/nginx.conf
 USER www

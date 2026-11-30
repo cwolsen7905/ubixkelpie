@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A fix is formatted before Kelpie pushes it.** An autofix pushed Go code that was not gofmt'd, and the merge
+  request's CI failed on it. A push round (and an issue fix) now runs the language formatter on the files it changed
+  before the gate and the commit: `gofmt -w` for Go by default, now in the image, and any list through
+  `KELPIE_FORMATTERS` (`ext=program args;...`, or `off`). A formatter that fails or cannot be started refuses the
+  push and the thread says why, so Kelpie never pushes code it could not format (docs/autofix/push-mode.md).
+
 - **Kelpie tells the operators when it cannot work.** When the model provider refuses for credits (HTTP 402),
   rejects the key (401, 403, or no key set), or fails 3 calls in a row (5xx, 408, timeout or connection error),
   the worker posts one alert to the operators' Discord #alerts channel. The alert names the problem, says that

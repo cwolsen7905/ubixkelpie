@@ -82,7 +82,7 @@ final class RespondService
             new ReplyService($this->logger, $writer, $this->settings->botUsername, new UsageStampService($this->logger)),
             $this->triageService,
             new TriageStatusService($this->logger, $writer),
-            new CodeContextService($this->logger, $this->gitlab->fileReader()),
+            new CodeContextService($this->logger, $this->gitlab->fileReader(), $this->gitlab->codeSearch()),
         );
 
         $lines = [];

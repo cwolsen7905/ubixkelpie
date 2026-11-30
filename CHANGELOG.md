@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Triage reads the code a thread names, and looks before it asks.** Triage of a review thread saw only the lines
+  around the thread's own line, so it asked the person for code it could have read, and judged a finding about HTTP
+  middleware from the handler alone. It is now also shown the other files the finding and the replies name, and the
+  definitions of the functions and types they name (found with GitLab's code search at the merge request's head).
+  When that is still not enough, the model can answer `needs_context` with a `need` list of paths or names; Kelpie
+  reads them and asks once more before it asks a person. The prompt says a finding about a code path is judged
+  against every part of it that it names (docs/triage-confidence.md).
+
 - **Kelpie no longer says `Fixed:` over a broken pipeline.** A push round replied `Fixed:` as soon as the push was
   accepted, even when the pushed commit's pipeline then failed, and even when GitLab could not build the pipeline at
   all because the pushing account could not read a CI file the project includes from another project (a failed

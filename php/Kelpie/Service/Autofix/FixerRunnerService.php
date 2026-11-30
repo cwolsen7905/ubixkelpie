@@ -192,7 +192,7 @@ final class FixerRunnerService
         try {
             $this->reviewFamily = $this->families->reviewFamily($this->propose->choice($projectPath)->openSource);
             $code               = $this->codeContext?->excerpt($project, $sha, $thread);
-            $verdict            = $this->triageService->triage($thread, null, $steering, $projectPath, $code);
+            $verdict            = $this->triageService->triage($thread, null, $steering, $projectPath, $code, $this->codeContext?->related($project, $sha, $thread, $code) ?? [], $this->codeContext?->wantedAt($project, $sha));
             $class              = $verdict->class->value;
 
             [$outcome, $result, $record] = match ($verdict->class) {

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Kelpie\Tests\Service\Triage;
 
+use ArrayObject;
 use DateTimeImmutable;
+use Kelpie\DataTransferObject\CodeExcerpt;
 use Kelpie\DataTransferObject\FixProposal;
 use Kelpie\DataTransferObject\Thread;
 use Kelpie\Enum\TriageClass;
@@ -32,6 +34,9 @@ use Ubix\Tests\UbixConcreteClassOrEnumTestCaseInterface as IUbixConcreteClassOrE
  * - Each of the four classes is read from the model's JSON, also inside a code fence
  * - No answer, non-JSON or an unknown class is needs_human, never a guess
  * - A fix that breaks the safety policy is downgraded
+ * - The related code is in the prompt; a needs_context with "need" is looked up and the same model asked once more,
+ *   with the code it asked for, before a person is asked; both calls' cost is kept
+ * - With no lookup, or nothing found, the first answer stands; an unusable second answer is needs_human
  *
  * @coversDefaultClass \Kelpie\Service\Triage\TriageService
  */
@@ -294,6 +299,88 @@ final class TriageServiceTest extends UbixConcreteClassOrEnumTestCase implements
     }
 
     /**
+     * Code the thread names goes into the prompt as its own code block
+     *
+     * @return void
+     */
+    public function testRelatedCodeIsInThePrompt(): void
+    {
+        $this->service($this->answer('{"class":"defer","reason":"later"}'))->triage($this->thread(), null, '', null, null, [new CodeExcerpt('internal/mw.go', 10, 12, 'abc', "   10  func Auth() {}\n")]);
+
+        $this->assertStringContainsString('<code path=\\"internal\\/mw.go', $this->sentBody);
+        $this->assertStringContainsString('func Auth()', $this->sentBody);
+    }
+
+    /**
+     * A needs_context that names what to read is looked up and asked again; the second verdict and both costs stand
+     *
+     * @return void
+     */
+    public function testAskedForCodeIsLookedUpAndAskedAgain(): void
+    {
+        $asked     = new ArrayObject();
+        $responses = [
+            $this->priced('{"class":"needs_context","reason":"the middleware is not shown","need":["internal/mw.go","RequireRole"]}', 0.001),
+            $this->priced('{"class":"fix","confidence":"high","reason":"the middleware lets it through"}', 0.002),
+        ];
+        $lookup    = static function (array $wants, array $shown) use ($asked): array {
+            $asked->append($wants);
+            $asked->append(count($shown));
+
+            return [new CodeExcerpt('internal/mw.go', 1, 3, 'abc', "    1  func RequireRole() {}\n")];
+        };
+
+        $verdict = $this->service(null, null, $responses)->triage($this->thread(), null, '', null, new CodeExcerpt('php/A.php', 1, 5, 'abc', "    3  x\n"), [], $lookup);
+
+        $this->assertSame(TriageClass::Fix, $verdict->class);
+        $this->assertSame([['internal/mw.go', 'RequireRole'], 1], $asked->getArrayCopy());
+        $this->assertCount(2, $this->sentModels);
+        $this->assertSame($this->sentModels[0], $this->sentModels[1], 'the same model looks again');
+        $this->assertStringContainsString('func RequireRole()', $this->sentBody);
+        $this->assertStringContainsString('second look', $this->sentBody);
+        $this->assertNotNull($verdict->completion);
+        $this->assertEqualsWithDelta(0.003, $verdict->completion->costUsd, 1e-9);
+    }
+
+    /**
+     * Without a lookup, or when it finds nothing, the needs_context stands after one call
+     *
+     * @return void
+     */
+    public function testNothingToLookUpKeepsTheFirstAnswer(): void
+    {
+        $answer = '{"class":"needs_context","reason":"what should the limit be","need":["Limit"]}';
+
+        $this->assertSame(TriageClass::NeedsContext, $this->service($this->answer($answer))->triage($this->thread())->class);
+        $this->assertCount(1, $this->sentModels);
+
+        $this->sentModels = [];
+        $none             = static function (): array {
+            return [];
+        };
+        $this->assertSame(TriageClass::NeedsContext, $this->service($this->answer($answer))->triage($this->thread(), null, '', null, null, [], $none)->class);
+        $this->assertCount(1, $this->sentModels);
+    }
+
+    /**
+     * A second answer that cannot be read is needs_human, with the cost of both calls
+     *
+     * @return void
+     */
+    public function testAnUnusableSecondAnswerIsNeedsHuman(): void
+    {
+        $responses = [$this->answer('{"class":"needs_context","reason":"x","need":["a/b.go"]}'), $this->answer('no json here')];
+        $lookup    = static function (): array {
+            return [new CodeExcerpt('a/b.go', 1, 1, 'abc', "    1  package b\n")];
+        };
+
+        $verdict = $this->service(null, null, $responses)->triage($this->thread(), null, '', null, null, [], $lookup);
+
+        $this->assertSame(TriageClass::NeedsHuman, $verdict->class);
+        $this->assertNotNull($verdict->completion);
+    }
+
+    /**
      * Set a dummy key
      *
      * @return void
@@ -325,6 +412,19 @@ final class TriageServiceTest extends UbixConcreteClassOrEnumTestCase implements
     private function answer(string $content): Psr7Response
     {
         return new Psr7Response(200, [], (new JsonService($this->createStub(Logger::class)))->encode(['choices' => [['message' => ['content' => $content]]]]));
+    }
+
+    /**
+     * Wrap model text as an OpenRouter response with a cost
+     *
+     * @param string $content The assistant text
+     * @param float  $cost    The cost in USD
+     *
+     * @return Psr7Response
+     */
+    private function priced(string $content, float $cost): Psr7Response
+    {
+        return new Psr7Response(200, [], (new JsonService($this->createStub(Logger::class)))->encode(['choices' => [['message' => ['content' => $content]]], 'usage' => ['completion_tokens' => 2, 'cost' => $cost, 'prompt_tokens' => 10]]));
     }
 
     /**

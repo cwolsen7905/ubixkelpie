@@ -16,6 +16,7 @@ use Ubix\Tests\UbixConcreteClassOrEnumTestCaseInterface as IUbixConcreteClassOrE
  * - Notes come back oldest first, system notes left out
  * - A reply, a note edit and label changes reach the right GitLab endpoint
  * - The paths an MR changes are read across pages
+ * - A commit's newest pipeline is read; a failed one with its job count and errors, so a configuration error shows
  * - A failure is reported as null/false and logged, never thrown
  *
  * @coversDefaultClass \Kelpie\GitLab\DiscussionWriter
@@ -35,6 +36,47 @@ final class DiscussionWriterTest extends UbixConcreteClassOrEnumTestCase impleme
     public function testFollowingUbixStandards(): void
     {
         $this->testClassFollowingUbixStandards(DiscussionWriter::class);
+    }
+
+    /**
+     * A commit's pipeline: none yet, running, a failed job, a configuration error, an unreadable list
+     *
+     * @return void
+     */
+    public function testPipelineForCommit(): void
+    {
+        $writer = $this->gitlab->writer($this->createStub(Logger::class));
+        $this->gitlab->commitPipelines([
+            false,
+            ['id' => 50, 'status' => 'running', 'web_url' => 'https://gitlab.test/g/p/-/pipelines/50'],
+            ['id' => 51, 'jobs' => 6, 'started_at' => '2026-11-29T03:24:36.727Z', 'status' => 'failed'],
+            ['id' => 52, 'jobs' => 0, 'started_at' => null, 'status' => 'failed'],
+            null,
+        ]);
+
+        $this->assertFalse($writer->pipelineForCommit('g/p', 'abc1'));
+
+        $running = $writer->pipelineForCommit('g/p', 'abc2');
+        $this->assertNotFalse($running);
+        $this->assertNotNull($running);
+        $this->assertSame('running', $running->status);
+        $this->assertSame('https://gitlab.test/g/p/-/pipelines/50', $running->webUrl);
+        $this->assertContains('GET /projects/g%2Fp/pipelines', $this->gitlab->requests());
+
+        $failed = $writer->pipelineForCommit('g/p', 'abc3');
+        $this->assertNotFalse($failed);
+        $this->assertNotNull($failed);
+        $this->assertSame('failed', $failed->status);
+        $this->assertSame(1, $failed->jobs);
+        $this->assertTrue($failed->started);
+
+        $broken = $writer->pipelineForCommit('g/p', 'abc4');
+        $this->assertNotFalse($broken);
+        $this->assertNotNull($broken);
+        $this->assertSame(0, $broken->jobs);
+        $this->assertFalse($broken->started);
+
+        $this->assertNull($writer->pipelineForCommit('g/p', 'abc5'));
     }
 
     /**

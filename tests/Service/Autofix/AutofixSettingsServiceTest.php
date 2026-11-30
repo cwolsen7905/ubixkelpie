@@ -28,6 +28,7 @@ final class AutofixSettingsServiceTest extends UbixConcreteClassOrEnumTestCase i
         'CI_PROJECT_ID', 'CI_PROJECT_PATH', 'KELPIE_CLAIM_TTL_SECONDS', 'KELPIE_GIT_BASE_URL', 'KELPIE_FIXER_MODEL', 'KELPIE_FIXER_AGENT',
         'OPENROUTER_API_KEY', 'COMPOSER_AUTH', 'KELPIE_SWEEP_MAX_RUNS', 'KELPIE_BOT_USERNAME', 'KELPIE_SKIP_AUTHORS', 'KELPIE_SKIP_BRANCHES',
         'KELPIE_FORMATTERS',
+        'KELPIE_PUSH_GITLAB_TOKEN', 'KELPIE_PUSH_PIPELINE_WAIT',
     ];
 
     /**
@@ -71,6 +72,32 @@ final class AutofixSettingsServiceTest extends UbixConcreteClassOrEnumTestCase i
 
         putenv('KELPIE_FORMATTERS=off');
         $this->assertSame([], $this->settings()->formatters);
+    }
+
+    /**
+        $this->assertSame('', $settings->pushToken);
+        $this->assertSame(300, $settings->pipelineWait);
+    }
+
+    /**
+     * The push token is read apart from the bot's; the pipeline wait takes 0 and ignores junk
+     *
+     * @return void
+     */
+    public function testPushTokenAndPipelineWait(): void
+    {
+        putenv('KELPIE_BOT_GITLAB_TOKEN=bot-not-real');
+        $this->assertSame('', $this->settings()->pushToken);
+
+        putenv('KELPIE_PUSH_GITLAB_TOKEN=push-not-real');
+        putenv('KELPIE_PUSH_PIPELINE_WAIT=0');
+        $settings = $this->settings();
+        $this->assertSame('push-not-real', $settings->pushToken);
+        $this->assertSame('bot-not-real', $settings->botToken);
+        $this->assertSame(0, $settings->pipelineWait);
+
+        putenv('KELPIE_PUSH_PIPELINE_WAIT=soon');
+        $this->assertSame(300, $this->settings()->pipelineWait);
     }
 
     /**

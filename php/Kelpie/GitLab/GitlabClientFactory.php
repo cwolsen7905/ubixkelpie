@@ -93,6 +93,16 @@ final class GitlabClientFactory
     }
 
     /**
+     * A search of a repository's files at a commit, with the bot token
+     *
+     * @return CodeSearch
+     */
+    public function codeSearch(): CodeSearch
+    {
+        return new CodeSearch($this->logger, $this->client(), $this->requestFactory, $this->settings->apiUrl, $this->jsonService);
+    }
+
+    /**
      * The merge request lister
      *
      * @return MergeRequestLister

@@ -67,7 +67,7 @@ final class IssueFixBuilderService
             new EditApplyService($this->logger),
             new SafetyPolicy($this->logger),
             new IssueGateService($this->logger, new GateRunner($this->logger, $this->processRunner, $this->gateExecutor, $this->settings->composerAuth)),
-            new Checkout($this->logger, $this->processRunner, $this->settings->botToken),
+            new Checkout($this->logger, $this->processRunner, $this->settings->pushToken !== '' ? $this->settings->pushToken : $this->settings->botToken),
             $this->spendCaps,
             $this->projects,
             $this->outcomes,

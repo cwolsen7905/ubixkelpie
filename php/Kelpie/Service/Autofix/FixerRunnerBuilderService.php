@@ -92,7 +92,7 @@ final class FixerRunnerBuilderService
             $this->spendCaps,
             $this->settings->gitBaseUrl . '/' . $projectPath . '.git',
             $this->agentEdits(),
-            new CodeContextService($this->logger, $this->gitlab->fileReader()),
+            new CodeContextService($this->logger, $this->gitlab->fileReader(), $this->gitlab->codeSearch()),
         );
     }
 

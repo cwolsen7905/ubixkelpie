@@ -106,7 +106,8 @@ final class ThreadResponderService
                 $id = $thread->discussionId;
 
                 try {
-                    $verdict       = $this->triageService->triage($thread, null, '', $project, $this->codeContext?->excerpt($project, $sha, $thread));
+                    $code          = $this->codeContext?->excerpt($project, $sha, $thread);
+                    $verdict       = $this->triageService->triage($thread, null, '', $project, $code, $this->codeContext?->related($project, $sha, $thread, $code) ?? [], $this->codeContext?->wantedAt($project, $sha));
                     $outcomes[$id] = $this->replyService->respond($project, $mrIid, $id, $verdict, $thread);
                     $results[$id]  = $this->status->resultFor($verdict, $outcomes[$id]);
                 } finally {

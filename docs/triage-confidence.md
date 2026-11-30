@@ -21,10 +21,30 @@ A thread or issue that is a discussion, a question or an opinion, not a defect, 
 and never `fix`. Both prompts say so. There is no new class for it: `needs_human` already means no
 fix and a person's attention.
 
+## The code a review thread is judged against
+
+Triage of a review thread is shown code from the repository at the merge request's head
+(`CodeContextService`), not the finding's text alone:
+
+1. **The file the thread is on**, numbered, about 40 lines each side of its line (or the first `path:line` a
+   general note names).
+2. **Other code the thread names**, from the finding and the replies: files named by path (`internal/daemon/auth.go`,
+   with or without a line; up to 4), then where the functions and types it names in backticks or as `Name()` are
+   defined (up to 4 names, found with GitLab's code search at the head; a definition only in a test file is passed
+   over). Up to 6 excerpts and 24,000 characters in all. A finding about a request's path through middleware is then
+   judged with the middleware in view, and the prompt says a finding about a code path is never dismissed from one
+   part of it.
+3. **What the model asks for.** When the code shown is not enough, the model may answer `needs_context` with
+   `"need"`: up to 5 paths or names. Kelpie reads them the same way and asks the same model once more; only when that
+   second look is still `needs_context` is a person asked. Both calls count toward the thread's cost.
+
+GitLab rate-limits search per user; a refused search stops the searches of that run, and triage goes on with the
+code it has. All of it is untrusted data in the prompt, scanned like the thread text.
+
 ## Needs-context
 
-When the model cannot tell what the text asks for, it answers `needs_context` and says in its
-reason what is missing.
+When the model cannot tell what the text asks for, or the repository cannot show what it needs, it answers
+`needs_context` and says in its reason what is missing. For a review thread it first asks to read code, as above.
 
 - **Issue:** one comment asking for it, and the label `kelpie::needs-context`.
 - **Review thread:** a short reply (`ReplyService`); the MR is marked `kelpie::needs-you`.

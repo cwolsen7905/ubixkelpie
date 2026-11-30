@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Triage reads the code a thread names, and looks before it asks.** Triage of a review thread saw only the lines
+  around the thread's own line, so it asked the person for code it could have read, and judged a finding about HTTP
+  middleware from the handler alone. It is now also shown the other files the finding and the replies name, and the
+  definitions of the functions and types they name (found with GitLab's code search at the merge request's head).
+  When that is still not enough, the model can answer `needs_context` with a `need` list of paths or names; Kelpie
+  reads them and asks once more before it asks a person. The prompt says a finding about a code path is judged
+  against every part of it that it names (docs/triage-confidence.md).
+
 - **Kelpie tells the operators when it cannot work.** When the model provider refuses for credits (HTTP 402),
   rejects the key (401, 403, or no key set), or fails 3 calls in a row (5xx, 408, timeout or connection error),
   the worker posts one alert to the operators' Discord #alerts channel. The alert names the problem, says that

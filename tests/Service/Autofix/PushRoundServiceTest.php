@@ -15,6 +15,7 @@ use Kelpie\Sandbox\ProcessRunnerInterface as ProcessRunner;
 use Kelpie\Sandbox\ProcOpenProcessRunner;
 use Kelpie\Service\Autofix\EditApplyService;
 use Kelpie\Service\Autofix\IssueGateService;
+use Kelpie\Service\Autofix\PipelineWatchService;
 use Kelpie\Service\Autofix\PushRoundCapService;
 use Kelpie\Service\Autofix\PushRoundService;
 use Kelpie\Service\Autofix\ReplyService;
@@ -40,6 +41,8 @@ use Ubix\Tests\UbixConcreteClassOrEnumTestCaseInterface as IUbixConcreteClassOrE
  * - A red gate pushes nothing and fails every thread of the round
  * - A moved head, a closed MR, a fork and a protected branch push nothing
  * - A rejected push or an unreadable MR is returned for a retry and sets nothing
+ * - With a watcher, a pushed commit whose pipeline failed, or could not be built from the CI configuration, gets a
+ *   reply that says so instead of `Fixed:`, and no thread is resolved; a green pipeline is named in the Fixed reply
  *
  * @coversDefaultClass \Kelpie\Service\Autofix\PushRoundService
  */
@@ -95,6 +98,63 @@ final class PushRoundServiceTest extends UbixConcreteClassOrEnumTestCase impleme
             $this->assertSame(ThreadOutcome::Applied, $this->row($id)->outcome);
             $this->assertStringStartsWith('Fixed: [`' . $pushed . '`](https://gitlab.test/g/p/-/commit/' . $pushed . ')', $this->lastNote($id));
         }
+        $this->assertSame(['d2'], $this->gitlab->resolved());
+    }
+
+    /**
+     * A pushed commit whose pipeline GitLab could not build (no job, never started) is not called fixed
+     *
+     * @return void
+     */
+    public function testAConfigErrorPipelineIsNotFixed(): void
+    {
+        $this->gitlab->commitPipelines([['id' => 70, 'jobs' => 0, 'started_at' => null, 'status' => 'failed', 'web_url' => 'https://gitlab.test/g/p/-/pipelines/70']]);
+
+        $this->assertNull($this->service(pipelines: true)->run('1', 'g/p', 3, $this->sha, $this->fixes(), 1));
+
+        $pushed = trim($this->git($this->remote, ['rev-parse', 'refs/heads/feat/x']));
+        $this->assertNotSame($this->sha, $pushed);
+        foreach (['d1', 'd2'] as $id) {
+            $note = $this->lastNote($id);
+            $this->assertStringStartsNotWith('Fixed:', $note);
+            $this->assertStringContainsString('Pushed [`' . $pushed . '`]', $note);
+            $this->assertStringContainsString('could not build [its pipeline](https://gitlab.test/g/p/-/pipelines/70) from the CI configuration', $note);
+            $this->assertStringContainsString('KELPIE_PUSH_GITLAB_TOKEN', $note);
+            $this->assertStringContainsString('class=pipeline-failed', $note);
+        }
+        $this->assertSame([], $this->gitlab->resolved());
+    }
+
+    /**
+     * A pushed commit whose pipeline failed a job is not called fixed either
+     *
+     * @return void
+     */
+    public function testAFailedPipelineIsNotFixed(): void
+    {
+        $this->gitlab->commitPipelines([['id' => 71, 'status' => 'running'], ['id' => 71, 'jobs' => 4, 'started_at' => '2026-11-29T03:24:36.727Z', 'status' => 'failed']]);
+
+        $this->assertNull($this->service(pipelines: true)->run('1', 'g/p', 3, $this->sha, $this->fixes(), 1));
+
+        foreach (['d1', 'd2'] as $id) {
+            $this->assertStringContainsString('but its pipeline failed, so I have not marked this fixed', $this->lastNote($id));
+        }
+        $this->assertSame([], $this->gitlab->resolved());
+    }
+
+    /**
+     * A green pipeline is named in the Fixed reply
+     *
+     * @return void
+     */
+    public function testAGreenPipelineIsNamed(): void
+    {
+        $this->gitlab->commitPipelines([['id' => 72, 'status' => 'success', 'web_url' => 'https://gitlab.test/g/p/-/pipelines/72']]);
+
+        $this->assertNull($this->service(pipelines: true)->run('1', 'g/p', 3, $this->sha, $this->fixes(), 1));
+
+        $this->assertStringStartsWith('Fixed:', $this->lastNote('d1'));
+        $this->assertStringContainsString('Its pipeline passed: https://gitlab.test/g/p/-/pipelines/72.', $this->lastNote('d1'));
         $this->assertSame(['d2'], $this->gitlab->resolved());
     }
 
@@ -488,10 +548,11 @@ final class PushRoundServiceTest extends UbixConcreteClassOrEnumTestCase impleme
      *
      * @param ?ProcessRunner $gate        What runs the gate's steps, a scripted green one by default
      * @param ?string        $gateCommand The project's gate command
+     * @param bool           $pipelines   Whether to watch the pushed commit's pipeline (no real waiting)
      *
      * @return PushRoundService
      */
-    private function service(?ProcessRunner $gate = null, ?string $gateCommand = null): PushRoundService
+    private function service(?ProcessRunner $gate = null, ?string $gateCommand = null, bool $pipelines = false): PushRoundService
     {
         $logger = $this->createStub(Logger::class);
         $writer = $this->gitlab->writer($logger);
@@ -508,6 +569,8 @@ final class PushRoundServiceTest extends UbixConcreteClassOrEnumTestCase impleme
             $this->jobs,
             $this->remote,
             $gateCommand,
+            $pipelines ? new PipelineWatchService($logger, $writer, 60, 1, static function (): void {
+            }) : null,
         );
     }
 

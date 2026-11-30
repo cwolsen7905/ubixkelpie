@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kelpie\Service\Autofix;
 
 use Kelpie\Autofix\Attribution;
+use Kelpie\DataTransferObject\PipelineState;
 use Kelpie\DataTransferObject\ProposedEdit;
 use Kelpie\Enum\ThreadOutcome;
 use Kelpie\GitLab\DiscussionWriter;
@@ -23,7 +24,9 @@ use Throwable;
  * through the project's gate together (its `gate_command`, `make check`, or the PHP gate; `ci` leaves it to the merge
  * request pipeline, and the replies say so).
  * A green gate gives one `fix(review)` commit with a `Thread:` line for each thread, pushed once and never forced. Each
- * fixed thread then gets a `Fixed:` reply with the commit, and is resolved only when Kelpie opened it. A red gate, a
+ * fixed thread then gets a `Fixed:` reply with the commit, and is resolved only when Kelpie opened it. With a pipeline
+ * watcher, the replies wait for the commit's pipeline: a failed one (or one GitLab could not build from the CI
+ * configuration) gets a reply that says so instead of `Fixed:`, and the thread stays open. A red gate, a
  * moved head or a rejected push leaves every thread as it was. An automatic round also has a size cap: one that changes
  * too many lines is not pushed, and its threads are told.
  *
@@ -41,16 +44,17 @@ final class PushRoundService
     /**
      * Constructor
      *
-     * @param Logger              $logger      Logger
-     * @param DiscussionWriter    $writer      GitLab, as the bot
-     * @param ReplyService        $replies     Posts the replies
-     * @param EditApplyService    $editApply   Applies the edits
-     * @param Checkout            $checkout    The scratch checkout and the push
-     * @param IssueGateService    $gate        Runs the project's gate on the result
-     * @param ThreadOutcomeWriter $outcomes    Where each proposal's fate is written
-     * @param AutofixJobWriter    $jobs        Where the fix commit is noted on the job
-     * @param string              $remoteUrl   The project's git remote
-     * @param ?string             $gateCommand The project's own gate command, null for the default
+     * @param Logger                $logger      Logger
+     * @param DiscussionWriter      $writer      GitLab, as the bot
+     * @param ReplyService          $replies     Posts the replies
+     * @param EditApplyService      $editApply   Applies the edits
+     * @param Checkout              $checkout    The scratch checkout and the push
+     * @param IssueGateService      $gate        Runs the project's gate on the result
+     * @param ThreadOutcomeWriter   $outcomes    Where each proposal's fate is written
+     * @param AutofixJobWriter      $jobs        Where the fix commit is noted on the job
+     * @param string                $remoteUrl   The project's git remote
+     * @param ?string               $gateCommand The project's own gate command, null for the default
+     * @param ?PipelineWatchService $pipelines   Watches the pushed commit's pipeline before the replies; null replies at once
      */
     public function __construct(
         private readonly Logger $logger,
@@ -63,6 +67,7 @@ final class PushRoundService
         private readonly AutofixJobWriter $jobs,
         private readonly string $remoteUrl,
         private readonly ?string $gateCommand = null,
+        private readonly ?PipelineWatchService $pipelines = null,
     ) {
     }
 
@@ -238,14 +243,22 @@ final class PushRoundService
 
         $this->jobs->markFinished($jobId, 'done', 'fix', $commit);
 
-        $url = $this->commitUrl($mr->webUrl, $commit);
+        $url      = $this->commitUrl($mr->webUrl, $commit);
+        $pipeline = $this->pipelines?->watch($project, $commit);
         foreach ($pushing as $fix) {
             $id = $fix['discussionId'];
             $this->outcomes->setOutcome($projectPath, $mrIid, $id, $outcome);
 
+            // Pushed, but its pipeline is red or could not be built: say so, never "Fixed", and leave the thread open.
+            if ($pipeline !== null && $this->pipelines?->failed($pipeline) === true) {
+                $this->replies->notice($project, $mrIid, $id, $this->redPipeline($commit, $url, $pipeline), 'pipeline-failed');
+
+                continue;
+            }
+
             // Pushed, gate green: resolve only a thread Kelpie opened itself, never a person's.
             $notes = $this->writer->notes($project, $mrIid, $id);
-            $this->replies->fixed($project, $mrIid, $id, $commit, $url, $fix['summary'], $notes !== null && $this->replies->openedByKelpie($notes, $id), $gate->ran === '' ? 'passed.' : $gate->ran);
+            $this->replies->fixed($project, $mrIid, $id, $commit, $url, $fix['summary'], $notes !== null && $this->replies->openedByKelpie($notes, $id), ($gate->ran === '' ? 'passed.' : $gate->ran) . $this->pipelineSentence($pipeline));
         }
 
         return null;
@@ -365,6 +378,55 @@ final class PushRoundService
         foreach ($fixes as $fix) {
             $this->fail($project, $projectPath, $mrIid, $fix['discussionId'], $text);
         }
+    }
+
+    /**
+     * What the reply says instead of `Fixed:` when the pushed commit's pipeline failed or could not be built
+     *
+     * @param string        $commit   The pushed commit
+     * @param string        $url      The commit's web URL, empty when unknown
+     * @param PipelineState $pipeline The pipeline
+     *
+     * @return string
+     */
+    private function redPipeline(string $commit, string $url, PipelineState $pipeline): string
+    {
+        $sha  = '`' . $commit . '`';
+        $sha  = $url === '' ? $sha : '[' . $sha . '](' . $url . ')';
+        $link = $pipeline->webUrl === '' ? 'its pipeline' : '[its pipeline](' . $pipeline->webUrl . ')';
+
+        if ($this->pipelines?->configError($pipeline) === true) {
+            $said = $pipeline->yamlErrors === '' ? '' : ' GitLab said: ' . mb_substr((string) preg_replace('/\s+/', ' ', $pipeline->yamlErrors), 0, 300);
+
+            return 'Pushed ' . $sha . ', but GitLab could not build ' . $link . ' from the CI configuration, so no job ran and the change is untested.' . $said . ' This usually means the account I push with cannot read a file the CI configuration includes from another project; an operator can give that account read access to it, or set `KELPIE_PUSH_GITLAB_TOKEN` to a token that can (docs/autofix/push-mode.md). I have not marked this fixed: run the pipeline again as a person, or push, to have it checked.';
+        }
+
+        return 'Pushed ' . $sha . ', but ' . $link . ' ' . ($pipeline->status === 'canceled' ? 'was canceled' : 'failed') . ', so I have not marked this fixed. Look at the failed jobs, or reply with `Triage:` to have me look again.';
+    }
+
+    /**
+     * What the `Fixed:` reply adds about the pipeline, after the gate's sentence
+     *
+     * @param ?PipelineState $pipeline The pipeline as last seen, null when none was seen or none was watched
+     *
+     * @return string Empty when the pipeline was not watched
+     */
+    private function pipelineSentence(?PipelineState $pipeline): string
+    {
+        if ($this->pipelines === null) {
+            return '';
+        }
+        if ($pipeline === null) {
+            return ' No pipeline had started for the commit when I stopped watching.';
+        }
+
+        $link = $pipeline->webUrl === '' ? '' : ': ' . $pipeline->webUrl;
+
+        return match ($pipeline->status) {
+            'success' => ' Its pipeline passed' . $link . '.',
+            'skipped', 'manual' => ' Its pipeline is ' . $pipeline->status . $link . '.',
+            default   => ' Its pipeline was still ' . $pipeline->status . ' when I stopped watching' . $link . '.',
+        };
     }
 
     /**

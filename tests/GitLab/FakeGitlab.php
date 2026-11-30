@@ -135,6 +135,21 @@ final class FakeGitlab implements HttpClient
     private ?array $commitShas = [];
 
     /**
+     * What each read of a commit's pipelines answers, in turn; the last one repeats. False is no pipeline yet,
+     * null a read that fails
+     *
+     * @var list<array{id: int, status: string, web_url?: string, jobs?: int, started_at?: ?string, yaml_errors?: ?string}|false|null>
+     */
+    private array $commitPipelines = [];
+
+    /**
+     * The commit pipeline the last read answered with
+     *
+     * @var ?array{id: int, status: string, web_url?: string, jobs?: int, started_at?: ?string, yaml_errors?: ?string}
+     */
+    private ?array $commitPipeline = null;
+
+    /**
      * Next note ID to hand out
      */
     private int $nextId = 100;
@@ -200,6 +215,18 @@ final class FakeGitlab implements HttpClient
     {
         $this->pipeline = ['id' => 9, 'jobs' => $jobs, 'status' => $status];
         $this->trace    = $trace;
+    }
+
+    /**
+     * Set what each read of a commit's pipelines answers, in turn; the last one repeats
+     *
+     * @param list<array{id: int, status: string, web_url?: string, jobs?: int, started_at?: ?string, yaml_errors?: ?string}|false|null> $states Each read's pipeline; false is no pipeline yet, null a failed read
+     *
+     * @return void
+     */
+    public function commitPipelines(array $states): void
+    {
+        $this->commitPipelines = $states;
     }
 
     /**
@@ -448,6 +475,21 @@ final class FakeGitlab implements HttpClient
         }
         if (preg_match('#^/projects/\d+/repository/commits/\w+$#', $path) === 1 && $method === 'GET') {
             return $this->fakeJson($this->commit);
+        }
+        if (preg_match('#^/projects/[^/]+/pipelines$#', $path) === 1 && $method === 'GET') {
+            $state = count($this->commitPipelines) > 1 ? array_shift($this->commitPipelines) : (array_key_exists(0, $this->commitPipelines) ? $this->commitPipelines[0] : false);
+            if ($state === null) {
+                return $this->fakeJson(['message' => '500 Error'], 500);
+            }
+            $this->commitPipeline = $state === false ? null : $state;
+
+            return new Psr7Response(200, [], (new JsonService(new NullLogger()))->encode($state === false ? [] : [['id' => $state['id'], 'status' => $state['status'], 'web_url' => $state['web_url'] ?? '']]));
+        }
+        if ($this->commitPipeline !== null && preg_match('#^/projects/[^/]+/pipelines/' . $this->commitPipeline['id'] . '$#', $path) === 1 && $method === 'GET') {
+            return $this->fakeJson(['id' => $this->commitPipeline['id'], 'started_at' => $this->commitPipeline['started_at'] ?? null, 'status' => $this->commitPipeline['status'], 'yaml_errors' => $this->commitPipeline['yaml_errors'] ?? null]);
+        }
+        if ($this->commitPipeline !== null && preg_match('#^/projects/[^/]+/pipelines/' . $this->commitPipeline['id'] . '/jobs$#', $path) === 1 && $method === 'GET') {
+            return new Psr7Response(200, [], (new JsonService(new NullLogger()))->encode(array_fill(0, min(1, $this->commitPipeline['jobs'] ?? 0), ['id' => 1])));
         }
         if (preg_match('#^/projects/\d+/pipelines/9/jobs$#', $path) === 1 && $method === 'GET') {
             return new Psr7Response(200, [], (new JsonService(new NullLogger()))->encode($this->pipeline['jobs'] ?? []));

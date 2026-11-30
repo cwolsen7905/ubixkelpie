@@ -7,6 +7,7 @@ namespace Kelpie\GitLab;
 use DateTimeImmutable;
 use Kelpie\DataTransferObject\DiscussionNote;
 use Kelpie\DataTransferObject\MergeRequestInfo;
+use Kelpie\DataTransferObject\PipelineState;
 use Psr\Http\Client\ClientExceptionInterface as ClientException;
 use Psr\Http\Client\ClientInterface as HttpClient;
 use Psr\Http\Message\RequestFactoryInterface as RequestFactory;
@@ -16,7 +17,7 @@ use Ubix\Exception\DtoException;
 use Ubix\Service\JsonService;
 
 /**
- * Writes to a GitLab MR's threads: open a discussion, reply, edit a note, resolve a thread, label the MR; and reads one thread's notes
+ * Writes to a GitLab MR's threads: open a discussion, reply, edit a note, resolve a thread, label the MR; and reads one thread's notes and a pushed commit's pipeline
  *
  * Give it the bot client (`BotHttpClient`). It never touches code.
  * A failed call is logged and reported as null/false, never thrown.
@@ -221,6 +222,42 @@ final class DiscussionWriter
         }
 
         return false;
+    }
+
+    /**
+     * Read the newest pipeline GitLab made for a commit, whatever its ref (a branch push or a merge request pipeline)
+     *
+     * The job count is read only for a failed pipeline, where it tells a configuration error (no job at all) from a
+     * failed job.
+     *
+     * @param string $project The project ID or URL-encodable path
+     * @param string $sha     The commit
+     *
+     * @return PipelineState|false|null False when there is no pipeline for it yet; null when GitLab could not be read
+     */
+    public function pipelineForCommit(string $project, string $sha): PipelineState|false|null
+    {
+        $list = $this->send('GET', sprintf('%s/projects/%s/pipelines?sha=%s&order_by=id&sort=desc&per_page=1', $this->apiUrl, rawurlencode($project), rawurlencode($sha)), null);
+        if ($list === null) {
+            return null;
+        }
+        $first = $list[0] ?? null;
+        if (!is_array($first) || !is_int($first['id'] ?? null) || !is_string($first['status'] ?? null)) {
+            return false;
+        }
+
+        $id     = $first['id'];
+        $status = $first['status'];
+        $webUrl = is_string($first['web_url'] ?? null) ? $first['web_url'] : '';
+        if ($status !== 'failed') {
+            return new PipelineState($id, $status, $webUrl);
+        }
+
+        $detail = $this->send('GET', sprintf('%s/projects/%s/pipelines/%d', $this->apiUrl, rawurlencode($project), $id), null) ?? [];
+        $jobs   = $this->send('GET', sprintf('%s/projects/%s/pipelines/%d/jobs?per_page=1', $this->apiUrl, rawurlencode($project), $id), null);
+        $errors = is_string($detail['yaml_errors'] ?? null) ? trim($detail['yaml_errors']) : '';
+
+        return new PipelineState($id, $status, $webUrl, $jobs === null ? -1 : count($jobs), $errors, ($detail['started_at'] ?? null) !== null);
     }
 
     /**

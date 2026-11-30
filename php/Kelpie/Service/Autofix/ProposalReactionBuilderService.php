@@ -108,12 +108,13 @@ final class ProposalReactionBuilderService
             $writer,
             $replies,
             new EditApplyService($this->logger),
-            new Checkout($this->logger, $this->processRunner, $this->settings->botToken),
+            new Checkout($this->logger, $this->processRunner, $this->settings->pushToken !== '' ? $this->settings->pushToken : $this->settings->botToken),
             new IssueGateService($this->logger, new GateRunner($this->logger, $this->processRunner, $this->gateExecutor, $this->settings->composerAuth)),
             $this->outcomes,
             $this->jobs->writer(),
             $this->settings->gitBaseUrl . '/' . $projectPath . '.git',
             $this->modes->gateCommand($projectPath),
+            $this->settings->pipelineWait > 0 ? new PipelineWatchService($this->logger, $writer, $this->settings->pipelineWait) : null,
         );
     }
 

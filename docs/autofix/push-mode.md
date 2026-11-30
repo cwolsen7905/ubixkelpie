@@ -109,6 +109,39 @@ runs nothing here: it is for a project whose toolchain Kelpie's image does not h
 ubixshepherd). Its merge request pipeline then gates the pushed commit, and every `Fixed:`
 reply says the gate was not run here. A merge still needs a person's approval.
 
+## After the push: the pipeline
+
+A push starts the merge request's pipeline, and the pipeline can fail where the gate passed: a `ci` gate ran nothing
+here, and a project's CI configuration can include files from other projects that the pushing account may not be
+able to read. So before it replies, a round watches the pushed commit's newest pipeline (any ref, so a merge request
+pipeline counts), reading it every 10 seconds for up to `KELPIE_PUSH_PIPELINE_WAIT` seconds (300 by default; `0`
+replies at once, without watching). The worker does nothing else while it waits.
+
+| The pipeline | The reply |
+|---|---|
+| passed | `Fixed:`, naming the pipeline |
+| failed or was canceled | `Pushed <commit>, but its pipeline failed ...`, not `Fixed:`; the thread stays open |
+| failed with no job and never started, or with CI configuration errors | `Pushed <commit>, but GitLab could not build its pipeline from the CI configuration ...`, not `Fixed:`; the thread stays open |
+| still running when the wait ran out, skipped, or waiting on a manual job | `Fixed:`, saying what the pipeline was doing |
+
+The commit stays on the branch either way, and the outcome is still `pushed` or `applied`: the reply says what is
+known about it, and a person decides.
+
+### When the pipeline cannot be built: the push account
+
+GitLab builds a pipeline with the permissions of the account that pushed. A project whose `.gitlab-ci.yml` includes
+a file from another private project (`include: project: ...`) gets a failed pipeline with no jobs ("error on the
+CI/CD configuration file") when that account cannot read the other project. Kelpie clones and pushes fixes with
+`KELPIE_BOT_GITLAB_TOKEN`; a project access token's bot is a member of its own project only, so it is often the
+account that cannot read the include. The operator has two ways out:
+
+1. Give the pushing account read access (Reporter or more) to the project the include comes from. This works when
+   the bot token is a group access token, or a user's token, that can be added to that project.
+2. Set `KELPIE_PUSH_GITLAB_TOKEN` (from uBixVault, like the other tokens) to a token whose account can push to the
+   enrolled projects (Developer, `write_repository`) and read the included project. Kelpie then clones and pushes
+   fixes with it, and its account starts the pipelines; everything else (notes, labels, reads) stays on the bot
+   token. Unset, the bot token is used, as before.
+
 ## Outcomes
 
 | Outcome | Meaning |
@@ -127,5 +160,7 @@ thumbs-up pushes it alone. The thumbs-up path is not capped, because a person as
 
 ## Settings
 
-There are none yet: the cap figures are constants, and the mode is the project's row. A
+The cap figures are constants, and the mode is the project's row. On the worker, `KELPIE_PUSH_PIPELINE_WAIT` is how
+long a round waits for the pushed commit's pipeline (seconds, default 300, `0` for no wait) and
+`KELPIE_PUSH_GITLAB_TOKEN` the token fixes are pushed with (default: the bot token). A
 per-project cap would need a column on the projects table.

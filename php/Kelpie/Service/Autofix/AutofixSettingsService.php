@@ -54,7 +54,24 @@ final class AutofixSettingsService
             skipAuthors:   $this->csv((string) getenv('KELPIE_SKIP_AUTHORS')),
             skipBranches:  $this->csv((string) getenv('KELPIE_SKIP_BRANCHES')),
             agentEnabled:  getenv('KELPIE_FIXER_AGENT') !== 'off',
+            pushToken:     (string) getenv('KELPIE_PUSH_GITLAB_TOKEN'),
+            pipelineWait:  $this->seconds(getenv('KELPIE_PUSH_PIPELINE_WAIT'), PipelineWatchService::DEFAULT_WAIT_SECONDS),
         );
+    }
+
+    /**
+     * A number of seconds from the environment: unset or not a whole number gives the default
+     *
+     * @param string|false $value   The raw value
+     * @param int          $default The default
+     *
+     * @return int
+     */
+    private function seconds(string|false $value, int $default): int
+    {
+        $value = $value === false ? '' : trim($value);
+
+        return ctype_digit($value) ? (int) $value : $default;
     }
 
     /**

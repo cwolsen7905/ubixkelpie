@@ -215,6 +215,68 @@ final class OpenRouterClientTest extends UbixConcreteClassOrEnumTestCase impleme
     }
 
     /**
+     * The balance is the lower of the account's credits less usage and the key's remaining limit; each figure that cannot
+     * be read is left out
+     *
+     * @return void
+     */
+    public function testBalance(): void
+    {
+        $credits = new Psr7Response(200, [], '{"data":{"total_credits":175,"total_usage":77.5}}');
+        $limited = new Psr7Response(200, [], '{"data":{"limit":100,"limit_remaining":50.25}}');
+        $open    = new Psr7Response(200, [], '{"data":{"limit":null,"limit_remaining":null}}');
+
+        $this->assertSame(50.25, $this->routed($credits, $limited)->balance());
+        $this->assertSame(97.5, $this->routed($credits, $open)->balance());
+        $this->assertSame(50.25, $this->routed(new Psr7Response(403), $limited)->balance());
+        $this->assertNull($this->routed(new Psr7Response(500), new Psr7Response(500))->balance());
+        $sent = $this->sent;
+        $this->assertInstanceOf(Request::class, $sent);
+        $this->assertSame('GET', $sent->getMethod());
+        $this->assertSame('Bearer test-key-not-real', $sent->getHeaderLine('Authorization'));
+
+        putenv('OPENROUTER_API_KEY');
+        $this->assertNull($this->routed($credits, $limited)->balance());
+    }
+
+    /**
+     * Each failed call says why, and a call that works clears it
+     *
+     * @return void
+     */
+    public function testLastFailure(): void
+    {
+        $client = $this->client(new Psr7Response(402, [], '{"error":"credits"}'));
+        $this->assertSame('', $client->lastFailure());
+        $client->chat('m', 's', 'u');
+        $this->assertSame('OpenRouter refused for credits (HTTP 402)', $client->lastFailure());
+
+        $client = $this->client(new Psr7Response(401));
+        $client->chat('m', 's', 'u');
+        $this->assertSame('OpenRouter rejected Kelpie\'s key (HTTP 401)', $client->lastFailure());
+
+        $client = $this->client(new Psr7Response(503));
+        $client->chat('m', 's', 'u');
+        $this->assertSame('OpenRouter did not answer (HTTP 503)', $client->lastFailure());
+
+        $client = $this->client(new Psr7Response(429));
+        $client->chat('m', 's', 'u');
+        $this->assertSame('OpenRouter answered HTTP 429', $client->lastFailure());
+
+        $client = $this->client(new Psr7Response(200, [], '{"choices":[{"message":{"content":""}}]}'));
+        $client->chat('m', 's', 'u');
+        $this->assertSame('the model\'s answer was empty', $client->lastFailure());
+
+        $client = $this->client(new Psr7Response(200, [], '{"choices":[{"message":{"content":"{}"}}]}'));
+        $client->chat('m', 's', 'u');
+        $this->assertSame('', $client->lastFailure());
+
+        putenv('OPENROUTER_API_KEY');
+        $client->chat('m', 's', 'u');
+        $this->assertSame('Kelpie has no OpenRouter key', $client->lastFailure());
+    }
+
+    /**
      * Set a dummy key and a local URL
      *
      * @return void
@@ -252,6 +314,27 @@ final class OpenRouterClientTest extends UbixConcreteClassOrEnumTestCase impleme
             $this->sent = $request;
 
             return $response;
+        });
+
+        return new OpenRouterClient($logger, $httpClient, new Psr17Factory(), new Psr17Factory(), new JsonService($logger));
+    }
+
+    /**
+     * Build a client that answers `/credits` and `/key` with the given responses
+     *
+     * @param Psr7Response $credits The `/credits` answer
+     * @param Psr7Response $key     The `/key` answer
+     *
+     * @return OpenRouterClient
+     */
+    private function routed(Psr7Response $credits, Psr7Response $key): OpenRouterClient
+    {
+        $logger     = $this->createStub(Logger::class);
+        $httpClient = $this->createStub(HttpClient::class);
+        $httpClient->method('sendRequest')->willReturnCallback(function (Request $request) use ($credits, $key): Psr7Response {
+            $this->sent = $request;
+
+            return str_ends_with($request->getUri()->getPath(), '/credits') ? $credits : $key;
         });
 
         return new OpenRouterClient($logger, $httpClient, new Psr17Factory(), new Psr17Factory(), new JsonService($logger));

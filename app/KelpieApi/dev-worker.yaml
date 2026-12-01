@@ -100,6 +100,10 @@ spec:
           value: "true"
         - name: KELPIE_ALERTS_TIER
           value: "dev"
+        # Warn the alerts channel when the OpenRouter balance (or the key's own limit) is below this many USD; read when
+        # the worker starts, about once an hour. 0 turns the check off.
+        - name: KELPIE_ALERTS_LOW_BALANCE_USD
+          value: "10"
         # The bot account whose notes mark a thread as Kelpie's own (the code default is not the real account).
         # Dev's own bot: the service account kelpie-dev-bot (user id 45), not prod's group bot.
         - name: KELPIE_BOT_USERNAME

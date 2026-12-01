@@ -32,9 +32,11 @@ use Kelpie\Sandbox\RemoteGateExecutor;
 use Kelpie\Service\Alert\AlertSenderServiceInterface as AlertSenderService;
 use Kelpie\Service\Alert\AlertService;
 use Kelpie\Service\Alert\AlertWebhookSourceServiceInterface as AlertWebhookSourceService;
+use Kelpie\Service\Alert\BalanceCheckService;
 use Kelpie\Service\Alert\DiscordAlertSenderService;
 use Kelpie\Service\Alert\VaultAlertWebhookSourceService;
 use Kelpie\Service\Autofix\AutofixSettingsService;
+use Kelpie\Service\Triage\WorkRunService;
 use Ubix\HttpClient\CurlHttpClient;
 use Ubix\Service\Vault\VaultService;
 
@@ -110,6 +112,16 @@ return static function (): Container {
             ->constructorParameter('tier', (string) getenv('KELPIE_ALERTS_TIER'))
             ->constructorParameter('unreachableAfter', $unreachableAfter > 0 ? $unreachableAfter : AlertService::DEFAULT_UNREACHABLE_AFTER),
     );
+
+    // The low-balance warning: the worker reads the balance when it starts. KELPIE_ALERTS_LOW_BALANCE_USD sets the line
+    // (default USD 10, ADR 0019); 0 turns the check off.
+    $warnBelow = getenv('KELPIE_ALERTS_LOW_BALANCE_USD');
+    $container->set(
+        BalanceCheckService::class,
+        autowire(BalanceCheckService::class)
+            ->constructorParameter('warnBelow', is_numeric($warnBelow) ? (float) $warnBelow : BalanceCheckService::DEFAULT_WARN_BELOW_USD),
+    );
+    $container->set(WorkRunService::class, autowire(WorkRunService::class)->constructorParameter('balance', get(BalanceCheckService::class)));
 
     $timeout = (int) getenv('OPENROUTER_HTTP_TIMEOUT');
     foreach ([OpenRouterClient::class, ReviewChatClient::class] as $class) {

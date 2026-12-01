@@ -21,6 +21,8 @@ use Ubix\Tests\UbixConcreteClassOrEnumTestCaseInterface as IUbixConcreteClassOrE
  * - A refusal for credits posts once at once, naming the problem, that MRs go UNREVIEWED, the tier and since when
  * - Ten failures of one problem give one post; a working call then gives exactly one "recovered" post
  * - "Can't reach" waits for the configured number of failures in a row; a success before that posts nothing
+ * - A low balance posts once while it lasts, says nothing has stopped yet, is not ended by a working call, and posts
+ *   once when the balance is back above the line
  * - Off, nothing is read or written; a failing store is logged and never thrown
  *
  * @coversDefaultClass \Kelpie\Service\Alert\AlertService
@@ -150,6 +152,38 @@ final class AlertServiceTest extends UbixConcreteClassOrEnumTestCase implements 
         $service->providerWorks();
 
         $this->assertSame([], $sender->sent());
+    }
+
+    /**
+     * A low balance: one post while it lasts, untouched by working calls, one recovery when it is back above the line
+     *
+     * @return void
+     */
+    public function testLowBalancePostsOnceAndRecovers(): void
+    {
+        $sender  = new RecordingAlertSender();
+        $service = $this->service($sender);
+
+        // Above the line first: nothing opens, so the one post below is the 7.50 one
+        $service->balance(12.0, 10.0);
+        $service->balance(7.5, 10.0);
+        $service->balance(6.25, 10.0);
+        $service->providerWorks();
+
+        $posted = $sender->sent();
+        $this->assertCount(1, $posted);
+        $this->assertStringContainsString('balance is low', $posted[0] ?? '');
+        $this->assertStringContainsString('Nothing has stopped yet', $posted[0] ?? '');
+        $this->assertStringContainsString('Now: `USD 7.50 left, below the warning line of USD 10.00`', $posted[0] ?? '');
+        $this->assertStringContainsString('/tmp/logs/KelpieApi.log', $posted[0] ?? '');
+
+        $service->balance(10.0, 10.0);
+        $service->balance(50.0, 10.0);
+
+        $posted = $sender->sent();
+        $this->assertCount(2, $posted);
+        $this->assertStringContainsString('balance is back above the warning line', $posted[1] ?? '');
+        $this->assertTrue($service->isEnabled());
     }
 
     /**

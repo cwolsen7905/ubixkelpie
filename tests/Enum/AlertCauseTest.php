@@ -40,20 +40,26 @@ final class AlertCauseTest extends UbixConcreteClassOrEnumTestCase implements IU
         $this->assertSame(1, AlertCause::ProviderKey->threshold(3));
         $this->assertSame(3, AlertCause::ProviderUnreachable->threshold(3));
         $this->assertSame(1, AlertCause::ProviderUnreachable->threshold(0));
+        $this->assertSame(1, AlertCause::ProviderLowBalance->threshold(3));
     }
 
     /**
-     * Headlines and places to look, and the provider causes
+     * Headlines, places to look, impact and recovery text, and the provider causes (a low balance is not one)
      *
      * @return void
      */
     public function testText(): void
     {
-        $this->assertSame(AlertCause::cases(), AlertCause::provider());
+        $this->assertSame([AlertCause::ProviderCredits, AlertCause::ProviderKey, AlertCause::ProviderUnreachable], AlertCause::provider());
         foreach (AlertCause::cases() as $cause) {
             $this->assertNotSame('', $cause->problem());
             $this->assertNotSame('', $cause->lookAt());
+            $this->assertNotSame('', $cause->impact());
+            $this->assertNotSame('', $cause->recovered());
         }
         $this->assertStringContainsString('402', AlertCause::ProviderCredits->problem());
+        $this->assertStringContainsString('Nothing has stopped yet', AlertCause::ProviderLowBalance->impact());
+        $this->assertStringContainsString('Stopped:', AlertCause::ProviderCredits->impact());
+        $this->assertSame('model calls work again', AlertCause::ProviderKey->recovered());
     }
 }

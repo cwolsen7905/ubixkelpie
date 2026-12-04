@@ -108,6 +108,10 @@ is what is measured, gated and committed. By default that is `gofmt -w` for `.go
 `KELPIE_FORMATTERS` on the worker sets the list: `ext[,ext]=program args;...`, for example
 `go=gofmt -w;py,pyi=black -q`, or `off` for none. The files are appended to the command as `./path`.
 
+The unattended action guard allows a formatter (`format_files`, docs/security/context-scan.md) only as exactly one of
+these commands, and only when `KELPIE_AUTOFIX_ENABLED` is `true`, followed by checkout paths of an extension that
+command formats. A file whose real path is outside the checkout (through a linked directory) is not passed.
+
 A formatter that fails (a file it cannot parse) or cannot be started refuses the round: nothing is pushed and each
 thread says which program and files, so Kelpie never pushes code it could not format. An issue fix does the same
 before its gate. The proposal's diff is the model's edit, so the pushed commit can differ from it by formatting.

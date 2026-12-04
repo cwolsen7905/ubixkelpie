@@ -29,12 +29,14 @@ use Kelpie\Sandbox\ProcessReaperInterface as ProcessReaper;
 use Kelpie\Sandbox\ProcessRunnerInterface as ProcessRunner;
 use Kelpie\Sandbox\ProcOpenProcessRunner;
 use Kelpie\Sandbox\RemoteGateExecutor;
+use Kelpie\Security\ActionGuard;
 use Kelpie\Service\Alert\AlertSenderServiceInterface as AlertSenderService;
 use Kelpie\Service\Alert\AlertService;
 use Kelpie\Service\Alert\AlertWebhookSourceServiceInterface as AlertWebhookSourceService;
 use Kelpie\Service\Alert\DiscordAlertSenderService;
 use Kelpie\Service\Alert\VaultAlertWebhookSourceService;
 use Kelpie\Service\Autofix\AutofixSettingsService;
+use Psr\Log\LoggerInterface as Logger;
 use Ubix\HttpClient\CurlHttpClient;
 use Ubix\Service\Vault\VaultService;
 
@@ -61,6 +63,10 @@ return static function (): Container {
     $container->set(ThreadOutcomeReader::class, autowire(ThreadOutcomeSqlRepository::class));
     $container->set(ThreadOutcomeWriter::class, autowire(ThreadOutcomeSqlRepository::class));
     $container->set(ProjectReader::class, autowire(ProjectSqlRepository::class));
+    // The action list knows the configured formatters (KELPIE_FORMATTERS, default gofmt -w) only when autofix is enabled
+    $container->set(ActionGuard::class, factory(static function (Logger $logger, AutofixSettings $settings): ActionGuard {
+        return new ActionGuard($logger, null, $settings->enabled ? $settings->formatters : []);
+    }));
     // Every command an unattended run starts goes through the action list; a refused one never starts (docs/security/context-scan.md)
     $container->set(ProcessRunner::class, autowire(GuardedProcessRunner::class)->constructorParameter('inner', get(ProcOpenProcessRunner::class)));
     // The gate's steps run the repository's code: in the gate pod when KELPIE_GATE_URL is set, otherwise here as before

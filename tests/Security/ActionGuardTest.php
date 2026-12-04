@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kelpie\Tests\Security;
 
+use Kelpie\DataTransferObject\AutofixSettings;
 use Kelpie\Security\ActionGuard;
 use Kelpie\Security\UnattendedAction;
 use Psr\Log\LoggerInterface as Logger;
@@ -305,5 +306,81 @@ final class ActionGuardTest extends UbixConcreteClassOrEnumTestCase implements I
             $this->assertNotNull($guard->gateRefusal($argv), implode(' ', $argv));
         }
         $this->assertSame('action not on the list: run_gate', (new ActionGuard($this->createStub(Logger::class), [UnattendedAction::GitRead]))->gateRefusal(['vendor/bin/phpunit']));
+    }
+
+    /**
+     * The default formatter, gofmt -w, passes on Go files in the checkout; listing it is all it takes
+     *
+     * @return void
+     */
+    public function testDefaultFormatterIsAllowed(): void
+    {
+        $guard = new ActionGuard($this->createStub(Logger::class), null, AutofixSettings::DEFAULT_FORMATTERS);
+
+        $this->assertNull($guard->refusal(['gofmt', '-w', './cmd/main.go', './internal/A.GO']));
+        $this->assertNull($guard->refusal(['gofmt', '-w', './main.go']));
+        $this->assertSame('action not on the list: format_files', (new ActionGuard($this->createStub(Logger::class), [UnattendedAction::GitRead], AutofixSettings::DEFAULT_FORMATTERS))->refusal(['gofmt', '-w', './main.go']));
+        $this->assertStringStartsWith('not a gate step', (string) $guard->gateRefusal(['gofmt', '-w', './main.go']));
+    }
+
+    /**
+     * A configured list allows each of its commands on its own extensions
+     *
+     * @return void
+     */
+    public function testConfiguredFormattersAreAllowed(): void
+    {
+        $guard = new ActionGuard($this->createStub(Logger::class), null, ['py' => ['black', '-q'], 'pyi' => ['black', '-q'], 'go' => ['gofmt', '-w']]);
+
+        $this->assertNull($guard->refusal(['black', '-q', './a.py', './b.pyi']));
+        $this->assertNull($guard->refusal(['gofmt', '-w', './a.go']));
+    }
+
+    /**
+     * A program that is not configured is refused, and so is any formatter when none is configured (autofix off)
+     *
+     * @return void
+     */
+    public function testUnconfiguredFormatterIsRefused(): void
+    {
+        $guard = new ActionGuard($this->createStub(Logger::class), null, AutofixSettings::DEFAULT_FORMATTERS);
+
+        $this->assertSame('not a known action: black', $guard->refusal(['black', '-q', './a.py']));
+        $this->assertSame('not a known action: goimports', $guard->refusal(['goimports', '-w', './a.go']));
+        $this->assertSame('not a known action: gofmt', (new ActionGuard($this->createStub(Logger::class)))->refusal(['gofmt', '-w', './a.go']));
+    }
+
+    /**
+     * A configured formatter bent with other arguments, no files, or a path outside the checkout is refused
+     *
+     * @return void
+     */
+    public function testConfiguredFormatterCannotBeBent(): void
+    {
+        $guard = new ActionGuard($this->createStub(Logger::class), null, ['go' => ['gofmt', '-w'], 'py' => ['black', '-q']]);
+        foreach (
+            [
+                ['gofmt', '-w'],
+                ['gofmt'],
+                ['gofmt', './a.go'],
+                ['gofmt', '-l', './a.go'],
+                ['gofmt', '-w', '-r', 'a -> b', './a.go'],
+                ['gofmt', '-w', './a.go', '-r'],
+                ['gofmt', '-w', '-d', './a.go'],
+                ['gofmt', '-w', '/etc/a.go'],
+                ['gofmt', '-w', 'a.go'],
+                ['gofmt', '-w', './../a.go'],
+                ['gofmt', '-w', './cmd/../../a.go'],
+                ['gofmt', '-w', './'],
+                ['gofmt', '-w', "./a\0.go"],
+                ['gofmt', '-w', './a.py'],
+                ['gofmt', '-w', './README.md'],
+                ['/usr/bin/gofmt', '-w', './a.go'],
+                ['black', '-q', './a.go'],
+                ['black', './a.py'],
+            ] as $argv
+        ) {
+            $this->assertNotNull($guard->refusal($argv), implode(' ', $argv));
+        }
     }
 }

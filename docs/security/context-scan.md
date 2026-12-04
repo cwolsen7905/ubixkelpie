@@ -53,6 +53,7 @@ writes them.
 | `read_repo` | model tools `read`, `grep`, `glob` |
 | `edit_files` | the `claude` CLI with `--allowedTools` limited to Read, Grep, Glob, Edit, Write, and no permission-skipping switch |
 | `run_gate` | `composer install` with `--no-scripts` and `--no-plugins`, `vendor/bin/phpcs`, `vendor/bin/phpstan`, `vendor/bin/phpunit`, exactly `make check` |
+| `format_files` | exactly a configured formatter command (`KELPIE_FORMATTERS`, default `gofmt -w`), only when autofix is enabled, followed by one or more `./` paths inside the checkout (no `..` step) whose extension that command formats; no other argument |
 | `git_read` | `git diff, show, ls-tree, cat-file, rev-parse, status, log` |
 | `git_checkout` | `git clone, fetch, checkout, add`, without options that run a program or hook (`--template`, `--config`, `-c`, `--upload-pack`, `-u`, `--receive-pack`, `--exec`, `--server-option`, `--reference`, `--separate-git-dir`, `--recurse-submodules`, and any abbreviation of them), without a `::`, `file:`, `ext:` or `fd:` transport, and with only https URLs. One exception: `clone --separate-git-dir <path>` with the path inside the temp directory, which is how the checkout keeps the repository outside the work tree |
 | `git_commit` | `git commit`, not `--amend` |

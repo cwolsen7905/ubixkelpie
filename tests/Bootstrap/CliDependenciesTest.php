@@ -11,10 +11,13 @@ use Kelpie\OpenRouter\Review\ReviewChatClient;
 use Kelpie\Sandbox\ContainerProcessReaper;
 use Kelpie\Sandbox\GateExecutorInterface as GateExecutor;
 use Kelpie\Sandbox\GateServer;
+use Kelpie\Sandbox\GuardedProcessRunner;
 use Kelpie\Sandbox\LocalGateExecutor;
+use Kelpie\Sandbox\ProcessRunnerInterface as ProcessRunner;
 use Kelpie\Sandbox\ProcOpenProcessRunner;
 use Kelpie\Sandbox\RemoteGateExecutor;
 use Kelpie\Sandbox\WritableMountCheck;
+use Kelpie\Security\ActionGuard;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface as HttpClient;
 use ReflectionProperty;
@@ -31,6 +34,8 @@ use Ubix\HttpClient\CurlHttpClient;
  *   covers a whole gate (KELPIE_GATE_HTTP_TIMEOUT, default 3600 s)
  * - The gate server runs its (already checked) steps with the plain process runner, and clears the container between
  *   runs with the container reaper
+ * - The worker's guarded runner allows the configured formatter (KELPIE_FORMATTERS, default gofmt -w) when autofix is
+ *   enabled, and no formatter when it is not
  */
 final class CliDependenciesTest extends TestCase
 {
@@ -41,6 +46,10 @@ final class CliDependenciesTest extends TestCase
     private string|false $savedGateUrl;
 
     private string|false $savedGateTimeout;
+
+    private string|false $savedEnabled;
+
+    private string|false $savedFormatters;
 
     /**
      * It uses the default when the variable is unset
@@ -143,6 +152,30 @@ final class CliDependenciesTest extends TestCase
     }
 
     /**
+     * The worker's runner is guarded by a list that knows the configured formatter only when autofix is enabled
+     *
+     * @return void
+     */
+    public function testGuardAllowsTheFormatterWhenAutofixIsEnabled(): void
+    {
+        putenv('KELPIE_AUTOFIX_ENABLED=true');
+        putenv('KELPIE_FORMATTERS');
+        $guard = $this->guardOf($this->container()->get(ProcessRunner::class));
+        self::assertNull($guard->refusal(['gofmt', '-w', './cmd/main.go']));
+        self::assertNotNull($guard->refusal(['gofmt', '-w', '-r', 'a -> b', './cmd/main.go']));
+        self::assertNotNull($guard->refusal(['black', '-q', './a.py']));
+
+        putenv('KELPIE_FORMATTERS=py=black -q');
+        $guard = $this->guardOf($this->container()->get(ProcessRunner::class));
+        self::assertNull($guard->refusal(['black', '-q', './a.py']));
+        self::assertNotNull($guard->refusal(['gofmt', '-w', './cmd/main.go']));
+
+        putenv('KELPIE_AUTOFIX_ENABLED');
+        putenv('KELPIE_FORMATTERS');
+        self::assertSame('not a known action: gofmt', $this->guardOf($this->container()->get(ProcessRunner::class))->refusal(['gofmt', '-w', './cmd/main.go']));
+    }
+
+    /**
      * Remember the variable the tests change
      *
      * @return void
@@ -152,6 +185,8 @@ final class CliDependenciesTest extends TestCase
         $this->saved            = getenv('OPENROUTER_HTTP_TIMEOUT');
         $this->savedGateUrl     = getenv('KELPIE_GATE_URL');
         $this->savedGateTimeout = getenv('KELPIE_GATE_HTTP_TIMEOUT');
+        $this->savedEnabled     = getenv('KELPIE_AUTOFIX_ENABLED');
+        $this->savedFormatters  = getenv('KELPIE_FORMATTERS');
     }
 
     /**
@@ -164,6 +199,8 @@ final class CliDependenciesTest extends TestCase
         putenv($this->saved === false ? 'OPENROUTER_HTTP_TIMEOUT' : 'OPENROUTER_HTTP_TIMEOUT=' . $this->saved);
         putenv($this->savedGateUrl === false ? 'KELPIE_GATE_URL' : 'KELPIE_GATE_URL=' . $this->savedGateUrl);
         putenv($this->savedGateTimeout === false ? 'KELPIE_GATE_HTTP_TIMEOUT' : 'KELPIE_GATE_HTTP_TIMEOUT=' . $this->savedGateTimeout);
+        putenv($this->savedEnabled === false ? 'KELPIE_AUTOFIX_ENABLED' : 'KELPIE_AUTOFIX_ENABLED=' . $this->savedEnabled);
+        putenv($this->savedFormatters === false ? 'KELPIE_FORMATTERS' : 'KELPIE_FORMATTERS=' . $this->savedFormatters);
     }
 
     /**
@@ -179,6 +216,22 @@ final class CliDependenciesTest extends TestCase
         self::assertInstanceOf(Container::class, $container);
 
         return $container;
+    }
+
+    /**
+     * The action guard of the guarded process runner
+     *
+     * @param mixed $runner The container's process runner
+     *
+     * @return ActionGuard
+     */
+    private function guardOf(mixed $runner): ActionGuard
+    {
+        self::assertInstanceOf(GuardedProcessRunner::class, $runner);
+        $guard = (new ReflectionProperty($runner, 'guard'))->getValue($runner);
+        self::assertInstanceOf(ActionGuard::class, $guard);
+
+        return $guard;
     }
 
     /**

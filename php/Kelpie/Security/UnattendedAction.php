@@ -17,6 +17,7 @@ enum UnattendedAction: string
     case ReadRepo      = 'read_repo';
     case EditFiles     = 'edit_files';
     case RunGate       = 'run_gate';
+    case FormatFiles   = 'format_files';
     case GitRead       = 'git_read';
     case GitCheckout   = 'git_checkout';
     case GitCommit     = 'git_commit';

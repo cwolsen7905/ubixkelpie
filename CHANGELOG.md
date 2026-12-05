@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **A warning before the model credits run out, and replies that say why a model call failed.** The OpenRouter account
+  ran down to USD 0.22 and every fix proposal was refused with HTTP 402, but the threads said only "The propose model
+  gave no answer", so nobody knew why. Now:
+  - When the worker starts (about once an hour) it reads the balance: the account's credits less its usage, or the
+    key's own remaining limit when that is lower. Below `KELPIE_ALERTS_LOW_BALANCE_USD` (10 by default; 0 turns it
+    off) it posts one low-balance alert to the operators' channel, and one "back above the line" post once it is
+    topped up. Needs `KELPIE_ALERTS_ENABLED`, like the other alerts (ADR 0019, phase 3).
+  - A failed propose call names the cause in the thread, for example "The propose model gave no answer: OpenRouter
+    refused for credits (HTTP 402). Reply `Triage: retry` to try again."
+  - Alerts point at the worker's log file (`/tmp/logs/KelpieApi.log`): the worker logs to a file, so `kubectl logs`
+    showed nothing.
+
 - **The action guard lets the configured formatter run, so Go fixes push.** Every autofix touching a Go file failed
   with "`gofmt` could not format ... Nothing was pushed": the unattended action guard refused the formatter as "not a
   known action". The guard now knows the formatters of `KELPIE_FORMATTERS` (default `gofmt -w`) when autofix is

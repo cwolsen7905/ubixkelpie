@@ -88,7 +88,7 @@ final class IssueProposeEditsService
 
         $selected = $this->openRouterClient->chat($model, $this->prompt->selectSystem(), $this->prompt->selectUser($issue, $paths), self::SELECT_TOKENS);
         if ($selected === null) {
-            return new ProposedEdits([], '', 'The propose model gave no answer.');
+            return new ProposedEdits([], '', $this->noAnswer());
         }
 
         $chosen = $this->chosen($selected->text, $paths);
@@ -106,7 +106,7 @@ final class IssueProposeEditsService
 
         $answer = $this->openRouterClient->chat($model, $this->prompt->editSystem(), $this->prompt->editUser($issue, $files), self::EDIT_TOKENS);
         if ($answer === null) {
-            return new ProposedEdits([], '', 'The propose model gave no answer.', $selected);
+            return new ProposedEdits([], '', $this->noAnswer(), $selected);
         }
 
         $paid   = $this->sum($selected, $answer);
@@ -256,5 +256,17 @@ final class IssueProposeEditsService
         $cost = $first->costUsd === null && $second->costUsd === null ? null : ($first->costUsd ?? 0.0) + ($second->costUsd ?? 0.0);
 
         return new Completion($second->text, $second->model, $first->promptTokens + $second->promptTokens, $first->completionTokens + $second->completionTokens, $cost);
+    }
+
+    /**
+     * Why there is no proposal when the model call failed, naming the cause when the client knows it
+     *
+     * @return string
+     */
+    private function noAnswer(): string
+    {
+        $why = $this->openRouterClient->lastFailure();
+
+        return $why === '' ? 'The propose model gave no answer.' : 'The propose model gave no answer: ' . $why . '.';
     }
 }

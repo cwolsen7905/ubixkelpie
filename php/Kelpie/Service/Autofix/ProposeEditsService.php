@@ -151,7 +151,7 @@ final class ProposeEditsService
 
         $completion = $this->openRouterClient->chat($model, $this->prompt->system(), $this->prompt->forThread($thread, $path, $content, $partial, $reason, $steering, $others, $scope?->creatable() ?? []), self::MAX_TOKENS);
         if ($completion === null) {
-            return new ProposedEdits([], '', 'The propose model gave no answer.');
+            return new ProposedEdits([], '', $this->noAnswer());
         }
 
         $parsed = $this->parse($completion->text);
@@ -249,5 +249,17 @@ final class ProposeEditsService
         $from  = max(0, $line - 1 - self::WINDOW_LINES);
 
         return implode("\n", array_slice($lines, $from, 2 * self::WINDOW_LINES + 1));
+    }
+
+    /**
+     * Why there is no proposal when the model call failed, naming the cause when the client knows it
+     *
+     * @return string
+     */
+    private function noAnswer(): string
+    {
+        $why = $this->openRouterClient->lastFailure();
+
+        return $why === '' ? 'The propose model gave no answer.' : 'The propose model gave no answer: ' . $why . '. Reply `Triage: retry` to try again.';
     }
 }

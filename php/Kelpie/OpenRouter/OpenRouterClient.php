@@ -39,6 +39,11 @@ final class OpenRouterClient
     private const int MAX_ERROR_BODY = 300;
 
     /**
+     * Why the last `chat()` failed, in a few words for a thread reply; empty after a call that worked
+     */
+    private string $lastFailure = '';
+
+    /**
      * Constructor
      *
      * @param Logger         $logger         Logger
@@ -91,8 +96,10 @@ final class OpenRouterClient
      */
     public function chat(string $model, string $system, string $user, int $maxTokens = 400): ?Completion
     {
-        $apiKey = (string) getenv('OPENROUTER_API_KEY');
+        $this->lastFailure = '';
+        $apiKey            = (string) getenv('OPENROUTER_API_KEY');
         if ($apiKey === '') {
+            $this->lastFailure = 'Kelpie has no OpenRouter key';
             $this->logger->error('OpenRouter: OPENROUTER_API_KEY is not set');
             $this->alerts?->failure(AlertCause::ProviderKey, 'OPENROUTER_API_KEY is not set');
 
@@ -130,6 +137,7 @@ final class OpenRouterClient
                     'status' => $status,
                 ]);
                 $this->report($status, $error);
+                $this->lastFailure = $this->describe($status);
 
                 return null;
             }
@@ -137,11 +145,13 @@ final class OpenRouterClient
             $this->alerts?->providerWorks();
             $decoded = $this->jsonService->decode((string) $response->getBody());
         } catch (ClientException $e) {
+            $this->lastFailure = 'Kelpie could not reach OpenRouter';
             $this->logger->error('OpenRouter: request failed', ['model' => $model, 'error' => $e->getMessage()]);
             $this->alerts?->failure(AlertCause::ProviderUnreachable, $e->getMessage());
 
             return null;
         } catch (Throwable $e) {
+            $this->lastFailure = 'the OpenRouter call failed';
             $this->logger->error('OpenRouter: request failed', ['model' => $model, 'error' => $e->getMessage()]);
 
             return null;
@@ -153,6 +163,7 @@ final class OpenRouterClient
         $content = is_array($message) ? ($message['content'] ?? null) : null;
 
         if (!is_string($content) || trim($content) === '') {
+            $this->lastFailure = 'the model\'s answer was empty';
             $this->logger->error('OpenRouter: response had no message content', ['model' => $model]);
 
             return null;
@@ -168,6 +179,91 @@ final class OpenRouterClient
             is_int($usage['completion_tokens'] ?? null) ? $usage['completion_tokens'] : 0,
             is_int($cost) || is_float($cost) ? (float) $cost : null,
         );
+    }
+
+    /**
+     * Why the last `chat()` (or `complete()`) failed, in a few words for a thread reply
+     *
+     * @return string Empty after a call that worked, or before any call
+     */
+    public function lastFailure(): string
+    {
+        return $this->lastFailure;
+    }
+
+    /**
+     * USD left to spend: the account's credits less its usage, or the key's own remaining limit when that is lower
+     *
+     * Never throws. Each figure is read on its own (`/credits`, `/key`); one that cannot be read is left out.
+     *
+     * @return ?float USD left, or null when neither figure could be read
+     */
+    public function balance(): ?float
+    {
+        $apiKey = (string) getenv('OPENROUTER_API_KEY');
+        if ($apiKey === '') {
+            return null;
+        }
+
+        $apiUrl  = rtrim((string) getenv('OPENROUTER_API_URL') ?: self::DEFAULT_API_URL, '/');
+        $figures = [];
+
+        $credits = $this->data($apiUrl . '/credits', $apiKey);
+        if ($credits !== null && is_numeric($credits['total_credits'] ?? null) && is_numeric($credits['total_usage'] ?? null)) {
+            $figures[] = (float) $credits['total_credits'] - (float) $credits['total_usage'];
+        }
+
+        $key = $this->data($apiUrl . '/key', $apiKey);
+        if ($key !== null && is_numeric($key['limit_remaining'] ?? null)) {
+            $figures[] = (float) $key['limit_remaining'];
+        }
+
+        return $figures === [] ? null : min($figures);
+    }
+
+    /**
+     * GET an OpenRouter endpoint and return its `data` object
+     *
+     * @param string $url    The endpoint
+     * @param string $apiKey The key
+     *
+     * @return ?mixed[] The data, or null on any failure (logged, never with the key)
+     */
+    private function data(string $url, string $apiKey): ?array
+    {
+        try {
+            $request  = $this->requestFactory->createRequest('GET', $url)->withHeader('Authorization', 'Bearer ' . $apiKey);
+            $response = $this->httpClient->sendRequest($request);
+            if ($response->getStatusCode() !== 200) {
+                $this->logger->warning('OpenRouter: balance read failed', ['status' => $response->getStatusCode(), 'url' => $url]);
+
+                return null;
+            }
+            $decoded = $this->jsonService->decode((string) $response->getBody());
+        } catch (Throwable $e) {
+            $this->logger->warning('OpenRouter: balance read failed', ['error' => $e->getMessage(), 'url' => $url]);
+
+            return null;
+        }
+
+        $data = $decoded['data'] ?? null;
+
+        return is_array($data) ? $data : null;
+    }
+
+    /**
+     * @param int $status The HTTP status of a failed call
+     *
+     * @return string Why it failed, for a thread reply
+     */
+    private function describe(int $status): string
+    {
+        return match (true) {
+            $status === 402                     => 'OpenRouter refused for credits (HTTP 402)',
+            in_array($status, [401, 403], true) => 'OpenRouter rejected Kelpie\'s key (HTTP ' . $status . ')',
+            $status >= 500 || $status === 408   => 'OpenRouter did not answer (HTTP ' . $status . ')',
+            default                             => 'OpenRouter answered HTTP ' . $status,
+        };
     }
 
     /**

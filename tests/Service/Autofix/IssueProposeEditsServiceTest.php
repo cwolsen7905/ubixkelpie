@@ -92,7 +92,7 @@ final class IssueProposeEditsServiceTest extends UbixConcreteClassOrEnumTestCase
         $this->assertNull($this->service(new ScriptedModelHttp([]))->propose($this->issue(), $this->dir)->completion);
 
         $second = $this->service(new ScriptedModelHttp(['{"files":["src/a.php"]}']))->propose($this->issue(), $this->dir);
-        $this->assertSame('The propose model gave no answer.', $second->failure);
+        $this->assertStringStartsWith('The propose model gave no answer', $second->failure);
         $this->assertNotNull($second->completion);
     }
 

@@ -12,6 +12,7 @@ use Kelpie\OpenRouter\OpenRouterClient;
 use Kelpie\Prompt\IssueTriagePrompt;
 use Kelpie\Repository\IssueTriageJob\IssueTriageJobReaderInterface as IssueTriageJobReader;
 use Kelpie\Repository\IssueTriageJob\IssueTriageJobWriterInterface as IssueTriageJobWriter;
+use Kelpie\Service\Alert\BalanceCheckService;
 use Kelpie\Service\Autofix\AutofixJobService;
 use Kelpie\Service\Autofix\FixerRunnerBuilderService;
 use Kelpie\Service\Autofix\IssueFixBuilderService;
@@ -58,6 +59,7 @@ final class WorkRunService
      * @param IssueFixBuilderService         $issueFix         Builds the issue fix service the fix jobs run
      * @param TriageLlmService               $models           Picks the issue triage model per project
      * @param int                            $pollSeconds      Seconds to sleep when nothing is due
+     * @param ?BalanceCheckService           $balance          Warns when the model provider's balance is low; null skips it
      */
     public function __construct(
         private readonly Logger $logger,
@@ -76,6 +78,7 @@ final class WorkRunService
         private readonly IssueFixBuilderService $issueFix,
         private readonly TriageLlmService $models,
         private readonly int $pollSeconds = 5,
+        private readonly ?BalanceCheckService $balance = null,
     ) {
     }
 
@@ -100,6 +103,9 @@ final class WorkRunService
         if (!$settings->enabled) {
             $this->logger->warning('Worker: KELPIE_AUTOFIX_ENABLED is not "true"; idling, nothing is claimed');
         }
+
+        // Once per run: the worker is restarted after each bounded run, so this reads the balance about once an hour
+        $this->balance?->check();
 
         $workerId = bin2hex(random_bytes(8));
         $worker   = new IssueTriageWorkerService(

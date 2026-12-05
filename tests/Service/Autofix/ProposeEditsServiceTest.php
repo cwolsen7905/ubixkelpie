@@ -119,7 +119,7 @@ final class ProposeEditsServiceTest extends UbixConcreteClassOrEnumTestCase impl
     }
 
     /**
-     * No answer from the model
+     * No answer from the model, and why
      *
      * @return void
      */
@@ -127,7 +127,11 @@ final class ProposeEditsServiceTest extends UbixConcreteClassOrEnumTestCase impl
     {
         $result = $this->service(new Psr7Response(500))->propose($this->thread(), $this->dir, 'r');
 
-        $this->assertSame('The propose model gave no answer.', $result->failure);
+        $this->assertSame('The propose model gave no answer: OpenRouter did not answer (HTTP 500). Reply `Triage: retry` to try again.', $result->failure);
+
+        $result = $this->service(new Psr7Response(402, [], '{"error":{"code":402}}'))->propose($this->thread(), $this->dir, 'r');
+
+        $this->assertSame('The propose model gave no answer: OpenRouter refused for credits (HTTP 402). Reply `Triage: retry` to try again.', $result->failure);
     }
 
     /**

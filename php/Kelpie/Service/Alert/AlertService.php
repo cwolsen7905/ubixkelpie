@@ -17,7 +17,8 @@ use Throwable;
  *
  * A failure opens the problem (or counts one more); when the failures reach the cause's threshold the alert is posted,
  * once, whichever process gets there first. The first model call that works closes every provider problem, and posts
- * "recovered" for the ones that were posted. A post that fails gives its claim back, so the next failure (or, for a recovery, the next working call) tries again. Off unless `$enabled` (`KELPIE_ALERTS_ENABLED`), so a process with no
+ * "recovered" for the ones that were posted. A low balance is opened and closed by `balance()`, which the worker calls
+ * with the balance it reads when it starts. A post that fails gives its claim back, so the next failure (or, for a recovery, the next working call) tries again. Off unless `$enabled` (`KELPIE_ALERTS_ENABLED`), so a process with no
  * database (the CI review job) never touches the table. Never throws: alerting must not stop the work it reports on.
  *
  * @see \Kelpie\Tests\Service\Alert\AlertServiceTest PHPUnit test case
@@ -82,6 +83,36 @@ final class AlertService
         } catch (Throwable $e) {
             $this->logger->warning('Alert not recorded', ['cause' => $cause->value, 'error' => $e->getMessage()]);
         }
+    }
+
+    /**
+     * Whether alerts are on, so a caller can skip work whose only use is an alert
+     *
+     * @return bool
+     */
+    public function isEnabled(): bool
+    {
+        return $this->enabled;
+    }
+
+    /**
+     * The provider's balance was read: below the warning line it is a problem (posted once while it lasts), at or above
+     * the line any open low-balance problem is over
+     *
+     * @param float $remaining USD left
+     * @param float $warnBelow The warning line in USD, `KELPIE_ALERTS_LOW_BALANCE_USD`
+     *
+     * @return void
+     */
+    public function balance(float $remaining, float $warnBelow): void
+    {
+        if ($remaining < $warnBelow) {
+            $this->failure(AlertCause::ProviderLowBalance, sprintf('USD %.2f left, below the warning line of USD %.2f', $remaining, $warnBelow));
+
+            return;
+        }
+
+        $this->close([AlertCause::ProviderLowBalance]);
     }
 
     /**
@@ -151,13 +182,15 @@ final class AlertService
         $count = $state->cause === AlertCause::ProviderUnreachable ? ' (' . $state->failures . ' calls in a row: timeout, connection error, HTTP 408 or 5xx)' : '';
         $lines = [
             '🔴 **' . $this->name() . ': ' . $state->cause->problem() . '**' . $count . ', since ' . $state->firstFailureAt . ' UTC.',
-            'Stopped: triage, fix proposals and issue fixes. AI reviews that use the same key fail too, so MRs are going **UNREVIEWED**.',
-            'Look at: ' . $state->cause->lookAt() . '; the worker log (`kubectl -n kelpie-' . ($this->tier === '' ? '<tier>' : $this->tier) . ' logs deploy/kelpie-worker`).',
+            $state->cause->impact(),
+            // The worker logs to a file ($LOGGER_PATH/<APP_NAME>.log), not to stdout, so `kubectl logs` shows nothing
+            'Look at: ' . $state->cause->lookAt() . '; the worker log (`kubectl -n kelpie-' . ($this->tier === '' ? '<tier>' : $this->tier) . ' exec deploy/kelpie-worker -- tail -n 200 /tmp/logs/KelpieApi.log`).',
         ];
         if ($state->detail !== '') {
-            $lines[] = 'Last error: `' . str_replace('`', "'", mb_substr($state->detail, 0, self::MAX_DETAIL)) . '`';
+            $label   = $state->cause === AlertCause::ProviderLowBalance ? 'Now' : 'Last error';
+            $lines[] = $label . ': `' . str_replace('`', "'", mb_substr($state->detail, 0, self::MAX_DETAIL)) . '`';
         }
-        $lines[] = 'One post per problem: Kelpie posts again when a call works.';
+        $lines[] = $state->cause === AlertCause::ProviderLowBalance ? 'One post per problem: Kelpie posts again when the balance is back above the line.' : 'One post per problem: Kelpie posts again when a call works.';
 
         return implode("\n", $lines);
     }
@@ -169,7 +202,7 @@ final class AlertService
      */
     private function recoveredMessage(AlertState $state): string
     {
-        return '🟢 **' . $this->name() . ': model calls work again.** Over: ' . $state->cause->problem() . ', since ' . $state->firstFailureAt . ' UTC.';
+        return '🟢 **' . $this->name() . ': ' . $state->cause->recovered() . '.** Over: ' . $state->cause->problem() . ', since ' . $state->firstFailureAt . ' UTC.';
     }
 
     /**

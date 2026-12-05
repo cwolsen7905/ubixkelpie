@@ -14,6 +14,13 @@
   - Alerts point at the worker's log file (`/tmp/logs/KelpieApi.log`): the worker logs to a file, so `kubectl logs`
     showed nothing.
 
+- **The action guard lets the configured formatter run, so Go fixes push.** Every autofix touching a Go file failed
+  with "`gofmt` could not format ... Nothing was pushed": the unattended action guard refused the formatter as "not a
+  known action". The guard now knows the formatters of `KELPIE_FORMATTERS` (default `gofmt -w`) when autofix is
+  enabled, as a new `format_files` action: exactly the configured program and arguments, then `./` paths inside the
+  checkout of an extension that command formats. Any other program, extra argument or path that climbs out is still
+  refused, and the formatter skips files whose real path leaves the checkout (docs/security/context-scan.md).
+
 - **A fix is formatted before Kelpie pushes it.** An autofix pushed Go code that was not gofmt'd, and the merge
   request's CI failed on it. A push round (and an issue fix) now runs the language formatter on the files it changed
   before the gate and the commit: `gofmt -w` for Go by default, now in the image, and any list through

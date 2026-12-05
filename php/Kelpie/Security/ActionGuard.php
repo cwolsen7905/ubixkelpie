@@ -16,6 +16,11 @@ use Psr\Log\LoggerInterface as Logger;
  * `composer install` is allowed only with `--no-scripts` and `--no-plugins`, and `make` only as exactly `make check` (a project's own gate). The gate still runs the repository's own code (plugins, tests,
  * analysers): see docs/security/context-scan.md.
  *
+ * A formatter (`format_files`) is allowed only as exactly a command this guard was built with (the autofix settings'
+ * `KELPIE_FORMATTERS`, by default `gofmt -w`, given only when autofix is enabled), followed by one or more `./` paths
+ * inside the checkout whose extension that same command formats. Other arguments, other programs and paths that
+ * climb out are refused.
+ *
  * @see \Kelpie\Tests\Security\ActionGuardTest PHPUnit test case
  */
 final class ActionGuard
@@ -49,12 +54,14 @@ final class ActionGuard
     /**
      * Constructor
      *
-     * @param Logger              $logger  Logger
-     * @param ?UnattendedAction[] $allowed The list; null for every action Kelpie's runs use
+     * @param Logger                      $logger     Logger
+     * @param ?UnattendedAction[]         $allowed    The list; null for every action Kelpie's runs use
+     * @param array<string, list<string>> $formatters Extension => the formatter command for it (the autofix settings'); empty allows none
      */
     public function __construct(
         private readonly Logger $logger,
         private ?array $allowed = null,
+        private readonly array $formatters = [],
     ) {
         $this->allowed ??= UnattendedAction::cases();
     }
@@ -141,8 +148,51 @@ final class ActionGuard
             $program === 'make'                                 => $argv === ['make', 'check'] ? UnattendedAction::RunGate : null,
             basename($program) === 'claude'                     => $this->classifyAgent($argv),
             $program === 'rm'                                   => $this->classifyRemove($argv),
-            default                                             => null,
+            default                                             => $this->classifyFormat($argv),
         };
+    }
+
+    /**
+     * Exactly a configured formatter command, then only checkout paths of an extension that command formats
+     *
+     * @param string[] $argv The command
+     *
+     * @return ?UnattendedAction
+     */
+    private function classifyFormat(array $argv): ?UnattendedAction
+    {
+        $argv = array_values($argv);
+        foreach ($this->formatters as $command) {
+            $command = array_values($command);
+            if ($command === [] || array_slice($argv, 0, count($command)) !== $command) {
+                continue;
+            }
+            $files = array_slice($argv, count($command));
+            if ($files === []) {
+                continue;
+            }
+            foreach ($files as $file) {
+                if (!$this->isCheckoutPath($file) || ($this->formatters[strtolower(pathinfo($file, PATHINFO_EXTENSION))] ?? null) !== $command) {
+                    continue 2;
+                }
+            }
+
+            return UnattendedAction::FormatFiles;
+        }
+
+        return null;
+    }
+
+    /**
+     * A `./` path relative to the working directory (the checkout) that has no `..` step out of it
+     *
+     * @param string $path The path
+     *
+     * @return bool
+     */
+    private function isCheckoutPath(string $path): bool
+    {
+        return str_starts_with($path, './') && strlen($path) > 2 && !str_contains($path, "\0") && !in_array('..', explode('/', $path), true);
     }
 
     /**

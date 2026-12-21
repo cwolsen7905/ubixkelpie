@@ -13,7 +13,7 @@ use Throwable;
 use Ubix\Service\JsonService;
 
 /**
- * The review's GitLab calls on one merge request, with the review's own token (`AI_REVIEW_GITLAB_TOKEN`)
+ * The review's GitLab calls on one merge request, with the review's own token (`KELPIE_GITLAB_TOKEN`, or the older `AI_REVIEW_GITLAB_TOKEN`)
  *
  * Not the Kelpie bot's client: the review runs in a pipeline of any repo and needs no Kelpie server or bot
  * account. Every failure is logged and answered with null/false, never thrown.

@@ -7,8 +7,9 @@
 #
 # The job runs `kelpie:review` (php/Kelpie/Service/Review) in the image. It needs no Kelpie
 # server or database, only two group variables (masked, not protected): OPENROUTER_API_KEY and
-# AI_REVIEW_GITLAB_TOKEN (Reporter, `api` scope). Without them the job exits 75 ("could not
-# run"), says UNREVIEWED in the merge request when it can, and is allowed to fail: never red.
+# KELPIE_GITLAB_TOKEN (a group access token, Reporter, `api` scope; the older name
+# AI_REVIEW_GITLAB_TOKEN still works). Without them the job exits 75 ("could not run"), says
+# UNREVIEWED in the merge request when it can, and is allowed to fail: never red.
 #
 # Docs: docs/ai-review.md. Variables (all optional):
 #   KELPIE_REVIEW_IMAGE    the image to run (default: Kelpie's `dev` image in the registry)
@@ -20,7 +21,7 @@
 #   AI_REVIEW_MAX_LINES / AI_REVIEW_MAX_BYTES / AI_REVIEW_MAX_ROUNDS / AI_REVIEW_EXTRA_LABEL
 #   AI_REVIEW_MAX_TURNS    model calls per review, the last without tools (default 12)
 #   OPENROUTER_HTTP_TIMEOUT  seconds allowed for one model call (default 150)
-# Every variable, where it is set and who reads it: docs/operations/ci-variables.md.
+# What a repository needs to install Kelpie: docs/install.md. Every review variable: docs/ai-review.md.
 
 variables:
   KELPIE_REVIEW_IMAGE: $CI_REGISTRY/ubixsys/ubixkelpie:dev
@@ -55,7 +56,7 @@ kelpie-review:
       docker run --name "kelpie-review-$CI_JOB_ID" --user "$(id -u):$(id -g)" \
         -v "$CI_PROJECT_DIR:/repo:ro" \
         -e HOME=/tmp -e LOGGER_PATH=/tmp -e LOG_LEVEL=warning -e IS_DEV=false -e AI_REVIEW_REPO=/repo \
-        -e OPENROUTER_API_KEY -e AI_REVIEW_GITLAB_TOKEN \
+        -e OPENROUTER_API_KEY -e KELPIE_GITLAB_TOKEN -e AI_REVIEW_GITLAB_TOKEN \
         -e AI_REVIEW_MODE -e AI_REVIEW_SHADOW -e AI_REVIEW_MODEL -e AI_REVIEW_MODEL_PUBLIC -e AI_REVIEW_EFFORT -e AI_REVIEW_MAX_LINES \
         -e AI_REVIEW_MAX_BYTES -e AI_REVIEW_MAX_ROUNDS -e AI_REVIEW_EXTRA_LABEL -e AI_REVIEW_MAX_TURNS \
         -e OPENROUTER_HTTP_TIMEOUT \

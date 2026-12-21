@@ -88,6 +88,20 @@ final class ReviewSettingsServiceTest extends UbixConcreteClassOrEnumTestCase im
     }
 
     /**
+     * KELPIE_GITLAB_TOKEN is the token; the older AI_REVIEW_GITLAB_TOKEN is read only when it is unset or empty
+     *
+     * @return void
+     */
+    public function testKelpieGitlabTokenWinsOverTheOlderName(): void
+    {
+        $service = $this->service();
+
+        $this->assertSame('new', $service->fromEnvironment(['KELPIE_GITLAB_TOKEN' => 'new', 'AI_REVIEW_GITLAB_TOKEN' => 'old'])->token);
+        $this->assertSame('old', $service->fromEnvironment(['KELPIE_GITLAB_TOKEN' => '', 'AI_REVIEW_GITLAB_TOKEN' => 'old'])->token);
+        $this->assertSame('', $service->fromEnvironment([])->token);
+    }
+
+    /**
      * A number that is not positive falls back to its default
      *
      * @return void

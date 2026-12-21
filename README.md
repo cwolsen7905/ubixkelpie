@@ -78,6 +78,8 @@ with dev or staging; the details are kept in the private planning repo.
 CI pulls uBixCore with the job token, so `ubixsys/ubixkelpie` must be on ubixcore's CI job-token
 allowlist.
 
+To add Kelpie to another repository, see [docs/install.md](docs/install.md).
+
 ## Merge sign-off
 
 Approving an MR re-runs the `require-approval` job. Kelpie receives the GitLab webhook itself:

@@ -93,7 +93,7 @@ final class ReviewService
 
         if (!$settings->dryRun) {
             $missing = match (true) {
-                $settings->token === ''                                                        => 'AI_REVIEW_GITLAB_TOKEN is not set.',
+                $settings->token === ''                                                        => 'KELPIE_GITLAB_TOKEN is not set.',
                 (string) getenv('OPENROUTER_API_KEY') === '' && $settings->cannedFile === ''   => 'OPENROUTER_API_KEY is not set.',
                 $settings->mrIid <= 0                                                          => 'not a merge request pipeline.',
                 default                                                                        => null,

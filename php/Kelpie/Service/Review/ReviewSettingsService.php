@@ -68,7 +68,7 @@ final class ReviewSettingsService
             extraLabel:    $this->text($env, 'AI_REVIEW_EXTRA_LABEL', 'review:extra'),
             maxTurns:      $this->number($env, 'AI_REVIEW_MAX_TURNS', 12),
             apiUrl:        rtrim($env['CI_API_V4_URL'] ?? '', '/'),
-            token:         $env['AI_REVIEW_GITLAB_TOKEN'] ?? '',
+            token:         $this->text($env, 'KELPIE_GITLAB_TOKEN', $env['AI_REVIEW_GITLAB_TOKEN'] ?? ''),
             project:       $env['CI_PROJECT_ID'] ?? '',
             mrIid:         (int) ($env['CI_MERGE_REQUEST_IID'] ?? 0),
             title:         $env['CI_MERGE_REQUEST_TITLE'] ?? '',

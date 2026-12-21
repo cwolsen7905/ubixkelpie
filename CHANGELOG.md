@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **One GitLab token name for the review, and an install page.** `kelpie-review` now reads `KELPIE_GITLAB_TOKEN`;
+  the older `AI_REVIEW_GITLAB_TOKEN` is still read when the new one is unset, so nothing breaks on upgrade. New
+  `docs/install.md` lists what a repository needs: two group variables, the include and, for the service features,
+  the webhook. It also says to name the token after Kelpie: GitLab shows a group token's name as the author of every
+  review comment, and ours read `AI_REVIEW_GITLAB_TOKEN` until the bot account was renamed **Kelpie Review**.
+
 - **In push mode a proposal says the automatic round will push it** (#16). A proposal on a merge request in `push`
   mode ended "I have not pushed anything. The MR author or a maintainer can react 👍 to have me push it", and seconds
   later the automatic round pushed it with no reaction, so the push looked unauthorised. Push mode is allowed to do

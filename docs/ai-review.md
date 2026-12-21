@@ -112,7 +112,7 @@ protected variable would never reach the job). The canonical copies live in uBix
 | Variable | What |
 |---|---|
 | `OPENROUTER_API_KEY` | OpenRouter key the review runs on |
-| `AI_REVIEW_GITLAB_TOKEN` | group access token, Reporter role, `api` scope: posts the threads and fetches the scripts |
+| `KELPIE_GITLAB_TOKEN` | group access token, Reporter role, `api` scope: posts the threads and fetches the scripts. `kelpie-review` also reads the older name `AI_REVIEW_GITLAB_TOKEN` when this one is unset |
 
 With either missing the job exits **75**, posts an UNREVIEWED note when it can, and is
 allowed to fail. It never turns a pipeline red for being unconfigured.

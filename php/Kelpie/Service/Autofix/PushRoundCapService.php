@@ -69,6 +69,19 @@ final class PushRoundCapService
     }
 
     /**
+     * Whether a round of this size is within the cap, without logging: for saying ahead of a round whether it will push
+     *
+     * @param int $threads The threads in the round
+     * @param int $lines   The changed lines of the round, added and removed
+     *
+     * @return bool
+     */
+    public function fits(int $threads, int $lines): bool
+    {
+        return $threads <= $this->maxThreads && $lines <= $this->maxLines;
+    }
+
+    /**
      * What to tell a thread when its round was too big
      *
      * @param int  $threads The threads in the round

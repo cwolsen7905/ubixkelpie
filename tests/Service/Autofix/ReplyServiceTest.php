@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kelpie\Tests\Service\Autofix;
 
 use DateTimeImmutable;
+use Kelpie\DataTransferObject\Completion;
 use Kelpie\DataTransferObject\DiscussionNote;
 use Kelpie\DataTransferObject\SpendCheck;
 use Kelpie\DataTransferObject\Thread;
@@ -12,6 +13,7 @@ use Kelpie\DataTransferObject\TriageVerdict;
 use Kelpie\Enum\ResponseOutcome;
 use Kelpie\Enum\TriageClass;
 use Kelpie\Service\Autofix\ReplyService;
+use Kelpie\Service\Triage\UsageStampService;
 use Kelpie\Tests\GitLab\FakeGitlab;
 use Psr\Log\LoggerInterface as Logger;
 use Ubix\Tests\AbstractUbixConcreteClassOrEnumTestCase as UbixConcreteClassOrEnumTestCase;
@@ -400,6 +402,56 @@ final class ReplyServiceTest extends UbixConcreteClassOrEnumTestCase implements 
         $this->assertStringContainsString('applies cleanly to `' . str_repeat('a', 12) . '`', $body);
         $this->assertStringContainsString('<!-- kelpie:reply thread=d1 class=fix head=' . str_repeat('a', 40) . ' -->', $body);
         $this->assertSame([], $this->gitlab->resolved());
+    }
+
+    /**
+     * A fix the push mode's automatic round will take says it will be pushed without a 👍; one it will not take waits for one
+     *
+     * @return void
+     */
+    public function testProposeFixSaysWhatWillHappenToIt(): void
+    {
+        $this->gitlab->note('d1', 'Fix it');
+        $this->gitlab->note('d2', 'Fix that');
+        $diff = "--- a/a.md\n+++ b/a.md\n@@ -1 +1 @@\n-a\n+b\n";
+
+        $this->service()->propose('1', 3, 'd1', TriageClass::Fix, str_repeat('a', 40), 'Fixes it.', $diff, automatic: true);
+        $this->service()->propose('1', 3, 'd2', TriageClass::Fix, str_repeat('a', 40), 'Fixes it.', $diff);
+
+        $automatic = $this->gitlab->notes()['d1'][1]['body'];
+        $this->assertStringContainsString('this project is in push mode: I will push it on my own in the next automatic round', $automatic);
+        $this->assertStringContainsString('once the gate passes', $automatic);
+        $this->assertStringContainsString('react 👎 before then to drop it', $automatic);
+        $this->assertStringNotContainsString('I have not pushed anything.', $automatic);
+        $this->assertStringNotContainsString('react 👍 to have me push it', $automatic);
+
+        $waiting = $this->gitlab->notes()['d2'][1]['body'];
+        $this->assertStringContainsString('I have not pushed anything. The MR author or a maintainer can react 👍 to have me push it (the gate runs first) or 👎 to drop it.', $waiting);
+        $this->assertStringNotContainsString('automatic round', $waiting);
+    }
+
+    /**
+     * A proposal's usage footer names the build that wrote it, from `APP_VERSION`, like every other note
+     *
+     * @return void
+     */
+    public function testProposalFooterNamesTheBuild(): void
+    {
+        $this->gitlab->note('d1', 'Fix it');
+        $logger  = $this->createStub(Logger::class);
+        $service = new ReplyService($logger, $this->gitlab->writer($logger), 'kelpie-bot', new UsageStampService($logger));
+        $before  = getenv('APP_VERSION');
+        putenv('APP_VERSION=1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b');
+
+        try {
+            $service->propose('1', 3, 'd1', TriageClass::Fix, str_repeat('a', 40), 'Fixes it.', "-a\n+b\n", new Completion('{}', 'openai/gpt-5.5', 100, 20, 0.01));
+        } finally {
+            putenv($before === false ? 'APP_VERSION' : 'APP_VERSION=' . $before);
+        }
+
+        $body = $this->gitlab->notes()['d1'][1]['body'];
+        $this->assertStringContainsString('_Kelpie 1a2b3c4 · agent `propose-model` · model `openai/gpt-5.5`', $body);
+        $this->assertStringNotContainsString('unknown build', $body);
     }
 
     /**

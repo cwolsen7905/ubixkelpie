@@ -60,4 +60,20 @@ final class PushRoundCapServiceTest extends UbixConcreteClassOrEnumTestCase impl
         $this->assertStringContainsString('changes 11 lines and I push at most 10', $cap->notice(2, 11));
         $this->assertStringContainsString('👍', $cap->notice(3));
     }
+
+    /**
+     * Whether a round fits takes both figures, inclusive, and logs nothing
+     *
+     * @return void
+     */
+    public function testFits(): void
+    {
+        $logger = $this->createMock(Logger::class);
+        $logger->expects($this->never())->method('info');
+        $cap = new PushRoundCapService($logger, 2, 10);
+
+        $this->assertTrue($cap->fits(2, 10));
+        $this->assertFalse($cap->fits(3, 10));
+        $this->assertFalse($cap->fits(1, 11));
+    }
 }

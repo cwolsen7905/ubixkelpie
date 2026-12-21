@@ -37,6 +37,16 @@ final class ReplyService
     private const string CAP_MARKER = '<!-- kelpie:cap-held ';
 
     /**
+     * The end of a fix proposal that waits for a person: propose mode, or push mode when the automatic round will not take it
+     */
+    private const string BY_REACTION = 'I have not pushed anything. The MR author or a maintainer can react 👍 to have me push it (the gate runs first) or 👎 to drop it.';
+
+    /**
+     * The end of a fix proposal the push mode's automatic round will push without asking
+     */
+    private const string AUTOMATIC = 'I have not pushed this yet, but this project is in push mode: I will push it on my own in the next automatic round, with any other fixes proposed at this commit, once the gate passes. The round can start within seconds, as soon as the MR\'s other threads are answered, and I will reply here with the commit. The MR author or a maintainer can react 👎 before then to drop it. If the round is over its cap, I push nothing, say so here and wait for a 👍.';
+
+    /**
      * Constructor
      *
      * @param Logger             $logger            Logger
@@ -263,17 +273,18 @@ final class ReplyService
      * @param ?Completion $completion   The model call behind the proposal, for the usage footer
      * @param ?Completion $earlier      A call made before it for the same reply (triage), added to the footer
      * @param Attribution $agent        The agent the footer names, the one that made `$completion`
+     * @param bool        $automatic    Whether the push mode's automatic round will push this fix without a 👍
      *
      * @return ?int The new note's ID, null when the reply failed or the kind is not a proposal
      */
-    public function propose(string $project, int $mrIid, string $discussionId, TriageClass $kind, string $headSha, string $text, string $diff = '', ?Completion $completion = null, ?Completion $earlier = null, Attribution $agent = Attribution::Propose): ?int
+    public function propose(string $project, int $mrIid, string $discussionId, TriageClass $kind, string $headSha, string $text, string $diff = '', ?Completion $completion = null, ?Completion $earlier = null, Attribution $agent = Attribution::Propose, bool $automatic = false): ?int
     {
         $text = $this->oneLine($text);
         $text = $text === '' ? 'no reason given.' : $text;
         $head = '`' . mb_substr($headSha, 0, 12) . '`';
 
         $lead = match ($kind) {
-            TriageClass::Fix   => 'Kelpie proposes this change, which applies cleanly to ' . $head . ': ' . $text . "\n\n" . $this->fenced($diff, 'diff') . "\n\nI have not pushed anything. The MR author or a maintainer can react 👍 to have me push it (the gate runs first) or 👎 to drop it.",
+            TriageClass::Fix   => 'Kelpie proposes this change, which applies cleanly to ' . $head . ': ' . $text . "\n\n" . $this->fenced($diff, 'diff') . "\n\n" . ($automatic ? self::AUTOMATIC : self::BY_REACTION),
             TriageClass::NotAnIssue => 'Kelpie proposes dismissing this: ' . $text . "\n\nI have not resolved the thread; that is yours to do.",
             TriageClass::Defer => 'Kelpie proposes deferring this: ' . $text . "\n\nI have not resolved the thread; that is yours to do.",
             default            => null,

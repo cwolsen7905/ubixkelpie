@@ -12,6 +12,12 @@ maintainer's decisions, made per project.
 
 Kelpie puts 👀 on a proposal as soon as a 👍 or 👎 on it is queued; the result follows as a reply.
 
+A proposal says which of these will happen to it. In `push` mode, a fix the automatic round will take (its edits are
+stored and it fits the round's line cap on its own) says Kelpie will push it in the next automatic round, once the gate
+passes, and that a 👎 before then drops it; the round can start within seconds. A fix the round will not take, and
+every proposal in `propose` mode, says nothing has been pushed and waits for a 👍. Other fixes in the same round can
+still put it over the cap; the round then says so in the thread and the proposal waits for a 👍.
+
 ## What starts a round
 
 1. The webhook writes a job for a thread; the worker runs it and, as in propose mode, stores a

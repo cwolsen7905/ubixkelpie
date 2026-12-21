@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **In push mode a proposal says the automatic round will push it** (#16). A proposal on a merge request in `push`
+  mode ended "I have not pushed anything. The MR author or a maintainer can react 👍 to have me push it", and seconds
+  later the automatic round pushed it with no reaction, so the push looked unauthorised. Push mode is allowed to do
+  that; the note was wrong. Now a fix the round will take (the project is in `push` mode, the edits are stored and the
+  change fits the round's line cap on its own) says Kelpie will push it on its own in the next automatic round, with
+  any other fixes at that commit, once the gate passes; that the round can start within seconds; and that a 👎 before
+  then drops it. A fix the round will not take (propose mode, or too big for a round) keeps the 👍 wording, and a round
+  that turns out over its cap still says so in the thread. The MR's triage summary no longer says "Nothing is pushed
+  without one" for a fix the round will push; it lists it as "to be pushed in the automatic round".
+  The same note's footer read `Kelpie (unknown build)`. The propose path already reads the build like every other
+  note (a test now pins it), but no image has a build yet: the footer reads `APP_VERSION`, and the uBixCore pipeline
+  release Kelpie pins (v0.47.0) does not pass `--build-arg APP_VERSION`. Every note says `(unknown build)` until
+  uBixCore releases that change and Kelpie's pin (`composer.lock` and the `.gitlab-ci.yml` include) moves to it.
+
 - **A warning before the model credits run out, and replies that say why a model call failed.** The OpenRouter account
   ran down to USD 0.22 and every fix proposal was refused with HTTP 402, but the threads said only "The propose model
   gave no answer", so nobody knew why. Now:

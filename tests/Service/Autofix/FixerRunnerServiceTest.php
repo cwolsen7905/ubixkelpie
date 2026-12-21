@@ -23,6 +23,7 @@ use Kelpie\Service\Autofix\ClaimService;
 use Kelpie\Service\Autofix\EditApplyService;
 use Kelpie\Service\Autofix\FixerRunnerService;
 use Kelpie\Service\Autofix\ProposeEditsService;
+use Kelpie\Service\Autofix\PushRoundCapService;
 use Kelpie\Service\Autofix\ReplyService;
 use Kelpie\Service\Autofix\TriageStatusService;
 use Kelpie\Service\Spend\SpendCapService;
@@ -238,6 +239,62 @@ final class FixerRunnerServiceTest extends UbixConcreteClassOrEnumTestCase imple
         $this->assertStringContainsString('+two', $body);
         $this->assertStringContainsString('I have not pushed anything.', $body);
         $this->assertStringContainsString('class=fix head=' . $this->sha . ' -->', $body);
+    }
+
+    /**
+     * In push mode a fix the automatic round will take says so: it will be pushed without a 👍, and a 👎 drops it
+     *
+     * The note must not say "I have not pushed anything ... react 👍 to have me push it" when the round pushes it anyway,
+     * and the MR's summary must not say nothing is pushed without a 👍.
+     *
+     * @return void
+     */
+    public function testPushModeProposalSaysTheAutomaticRoundWillPushIt(): void
+    {
+        $outcome = $this->service(mode: ProjectMode::Push, cap: new PushRoundCapService($this->createStub(Logger::class)))->run('1', 'g/p', 3, $this->thread(), $this->sha, 1);
+
+        $this->assertSame(FixOutcome::Proposed, $outcome);
+        $this->assertSame($this->sha, trim($this->git($this->remote, ['rev-parse', 'refs/heads/feat/x'])), 'the proposal itself pushes nothing');
+
+        $body = $this->lastNote();
+        $this->assertStringContainsString('Kelpie proposes this change', $body);
+        $this->assertStringContainsString('this project is in push mode: I will push it on my own in the next automatic round', $body);
+        $this->assertStringContainsString('react 👎 before then to drop it', $body);
+        $this->assertStringNotContainsString('I have not pushed anything.', $body);
+        $this->assertStringNotContainsString('react 👍 to have me push it', $body);
+
+        $summary = $this->summaryBody();
+        $this->assertStringContainsString('to be pushed in the automatic round', $summary);
+        $this->assertStringNotContainsString('Nothing is pushed without one.', $summary);
+    }
+
+    /**
+     * In push mode a fix too big for a round on its own keeps the 👍 wording: the round would refuse it
+     *
+     * @return void
+     */
+    public function testPushModeProposalOverTheCapWaitsForAThumbsUp(): void
+    {
+        $this->service(mode: ProjectMode::Push, cap: new PushRoundCapService($this->createStub(Logger::class), 5, 0))->run('1', 'g/p', 3, $this->thread(), $this->sha, 1);
+
+        $body = $this->lastNote();
+        $this->assertStringContainsString('I have not pushed anything. The MR author or a maintainer can react 👍 to have me push it', $body);
+        $this->assertStringNotContainsString('automatic round', $body);
+        $this->assertStringContainsString('Nothing is pushed without one.', $this->summaryBody());
+    }
+
+    /**
+     * In propose mode there is no automatic round, whatever the cap: the note waits for a 👍
+     *
+     * @return void
+     */
+    public function testProposeModeProposalWaitsForAThumbsUp(): void
+    {
+        $this->service(cap: new PushRoundCapService($this->createStub(Logger::class)))->run('1', 'g/p', 3, $this->thread(), $this->sha, 1);
+
+        $body = $this->lastNote();
+        $this->assertStringContainsString('I have not pushed anything. The MR author or a maintainer can react 👍 to have me push it', $body);
+        $this->assertStringNotContainsString('automatic round', $body);
     }
 
     /**
@@ -825,13 +882,15 @@ final class FixerRunnerServiceTest extends UbixConcreteClassOrEnumTestCase imple
     /**
      * Build the service: real git against the local remote, the fake GitLab and a scripted model
      *
-     * @param bool                $enabled        KELPIE_AUTOFIX_ENABLED
-     * @param ?string             $projectHardCap The project's daily spend hard cap; null for unlimited
-     * @param ?ScriptedFixerAgent $agent          The fixing agent, null for none
+     * @param bool                 $enabled        KELPIE_AUTOFIX_ENABLED
+     * @param ?string              $projectHardCap The project's daily spend hard cap; null for unlimited
+     * @param ?ScriptedFixerAgent  $agent          The fixing agent, null for none
+     * @param ProjectMode          $mode           The mode of project g/p
+     * @param ?PushRoundCapService $cap            The automatic round's cap, null for none
      *
      * @return FixerRunnerService
      */
-    private function service(bool $enabled = true, ?string $projectHardCap = null, ?ScriptedFixerAgent $agent = null): FixerRunnerService
+    private function service(bool $enabled = true, ?string $projectHardCap = null, ?ScriptedFixerAgent $agent = null, ProjectMode $mode = ProjectMode::Propose, ?PushRoundCapService $cap = null): FixerRunnerService
     {
         $logger   = $this->createStub(Logger::class);
         $json     = new JsonService($logger);
@@ -874,9 +933,12 @@ final class FixerRunnerServiceTest extends UbixConcreteClassOrEnumTestCase imple
             $this->jobs,
             $this->jobs,
             $this->outcomes,
-            new SpendCapService($logger, new InMemoryProjects(['g/p' => ProjectMode::Propose], $projectHardCap === null ? [] : ['g/p' => $projectHardCap]), $this->outcomes),
+            new SpendCapService($logger, new InMemoryProjects(['g/p' => $mode], $projectHardCap === null ? [] : ['g/p' => $projectHardCap]), $this->outcomes),
             $this->remote,
             $agent === null ? null : new AgentEditsService($logger, $agent, $json),
+            null,
+            InMemoryProjects::service(['g/p' => $mode], $logger),
+            $cap,
         );
     }
 
@@ -926,6 +988,24 @@ final class FixerRunnerServiceTest extends UbixConcreteClassOrEnumTestCase imple
         $last  = array_pop($notes);
 
         return $last['body'] ?? '';
+    }
+
+    /**
+     * The body of the MR's triage summary note, empty when there is none
+     *
+     * @return string
+     */
+    private function summaryBody(): string
+    {
+        foreach ($this->gitlab->notes() as $notes) {
+            foreach ($notes as $note) {
+                if (str_contains($note['body'], 'Kelpie triage looked at')) {
+                    return $note['body'];
+                }
+            }
+        }
+
+        return '';
     }
 
     /**

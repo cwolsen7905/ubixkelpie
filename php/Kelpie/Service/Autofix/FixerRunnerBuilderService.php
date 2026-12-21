@@ -45,7 +45,7 @@ final class FixerRunnerBuilderService
      * @param ThreadOutcomeWriter $outcomes      The outcome record
      * @param SpendCapService     $spendCaps     The daily spend caps
      * @param AutofixSettings     $settings      The settings
-     * @param ProjectModeService  $modes         The projects, for each one's triage branches
+     * @param ProjectModeService  $modes         The projects, for each one's triage branches and mode
      */
     public function __construct(
         private readonly Logger $logger,
@@ -93,6 +93,8 @@ final class FixerRunnerBuilderService
             $this->settings->gitBaseUrl . '/' . $projectPath . '.git',
             $this->agentEdits(),
             new CodeContextService($this->logger, $this->gitlab->fileReader(), $this->gitlab->codeSearch()),
+            $this->modes,
+            new PushRoundCapService($this->logger),
         );
     }
 

@@ -17,6 +17,7 @@ use Kelpie\DataTransferObject\ThreadOutcomeRecord;
 use Kelpie\DataTransferObject\ThreadResult;
 use Kelpie\DataTransferObject\TriageVerdict;
 use Kelpie\Enum\FixOutcome;
+use Kelpie\Enum\ProjectMode;
 use Kelpie\Enum\ResponseOutcome;
 use Kelpie\Enum\ThreadOutcome;
 use Kelpie\Enum\TriageClass;
@@ -27,6 +28,7 @@ use Kelpie\Repository\AutofixJob\AutofixJobReaderInterface as AutofixJobReader;
 use Kelpie\Repository\AutofixJob\AutofixJobWriterInterface as AutofixJobWriter;
 use Kelpie\Repository\ThreadOutcome\ThreadOutcomeWriterInterface as ThreadOutcomeWriter;
 use Kelpie\Sandbox\Checkout;
+use Kelpie\Service\Project\ProjectModeService;
 use Kelpie\Service\Spend\SpendCapService;
 use Kelpie\Service\Triage\CodeContextService;
 use Kelpie\Service\Triage\LlmFamilyService;
@@ -66,25 +68,27 @@ final class FixerRunnerService
     /**
      * Constructor
      *
-     * @param Logger              $logger        Logger
-     * @param bool                $enabled       KELPIE_AUTOFIX_ENABLED
-     * @param DiscussionWriter    $writer        The GitLab writer
-     * @param ClaimService        $claimService  The claim marker
-     * @param ReplyService        $replyService  The reply and label step
-     * @param TriageService       $triageService Classifies the thread
-     * @param ProposeEditsService $propose       Asks the propose model for edits
-     * @param EditApplyService    $editApplier   Applies the edits to the checkout
-     * @param TriageStatusService $status        The status labels and the summary note
-     * @param SafetyPolicy        $safetyPolicy  The hard limits, applied to the real diff
-     * @param LlmFamilyService    $families      The review's family, for the record
-     * @param Checkout            $checkout      The sandbox checkout
-     * @param AutofixJobReader    $jobReader     The job reader
-     * @param AutofixJobWriter    $jobWriter     The job writer
-     * @param ThreadOutcomeWriter $outcomes      The outcome record
-     * @param SpendCapService     $spendCaps     The daily spend caps
-     * @param string              $remoteUrl     The git URL of the project
-     * @param ?AgentEditsService  $agentEdits    The fixing agent, tried when the propose model has no usable edit; null for none
-     * @param ?CodeContextService $codeContext   Reads the code a thread is about for triage; null shows triage the thread alone
+     * @param Logger               $logger        Logger
+     * @param bool                 $enabled       KELPIE_AUTOFIX_ENABLED
+     * @param DiscussionWriter     $writer        The GitLab writer
+     * @param ClaimService         $claimService  The claim marker
+     * @param ReplyService         $replyService  The reply and label step
+     * @param TriageService        $triageService Classifies the thread
+     * @param ProposeEditsService  $propose       Asks the propose model for edits
+     * @param EditApplyService     $editApplier   Applies the edits to the checkout
+     * @param TriageStatusService  $status        The status labels and the summary note
+     * @param SafetyPolicy         $safetyPolicy  The hard limits, applied to the real diff
+     * @param LlmFamilyService     $families      The review's family, for the record
+     * @param Checkout             $checkout      The sandbox checkout
+     * @param AutofixJobReader     $jobReader     The job reader
+     * @param AutofixJobWriter     $jobWriter     The job writer
+     * @param ThreadOutcomeWriter  $outcomes      The outcome record
+     * @param SpendCapService      $spendCaps     The daily spend caps
+     * @param string               $remoteUrl     The git URL of the project
+     * @param ?AgentEditsService   $agentEdits    The fixing agent, tried when the propose model has no usable edit; null for none
+     * @param ?CodeContextService  $codeContext   Reads the code a thread is about for triage; null shows triage the thread alone
+     * @param ?ProjectModeService  $modes         The project's mode, so a proposal says whether the automatic round pushes it; null for never
+     * @param ?PushRoundCapService $cap           The automatic round's size cap; null for none
      */
     public function __construct(
         private readonly Logger $logger,
@@ -106,6 +110,8 @@ final class FixerRunnerService
         private readonly string $remoteUrl,
         private readonly ?AgentEditsService $agentEdits = null,
         private readonly ?CodeContextService $codeContext = null,
+        private readonly ?ProjectModeService $modes = null,
+        private readonly ?PushRoundCapService $cap = null,
     ) {
     }
 
@@ -317,17 +323,40 @@ final class FixerRunnerService
             return [FixOutcome::HeadMoved, null, $this->record($projectPath, $mrIid, $id, $sha, $verdict, ThreadOutcome::Failed, 'The head moved before the proposal was posted.', $edits->completion)];
         }
 
-        $summary = $edits->summary === '' ? $verdict->reason : $edits->summary;
-        $note    = $this->replyService->propose($project, $mrIid, $id, TriageClass::Fix, $sha, $summary, $diff, $edits->completion, $verdict->completion, $maker);
+        $summary   = $edits->summary === '' ? $verdict->reason : $edits->summary;
+        $automatic = $this->automatic($projectPath, $edits->editsJson, $changes->changedLines);
+        $note      = $this->replyService->propose($project, $mrIid, $id, TriageClass::Fix, $sha, $summary, $diff, $edits->completion, $verdict->completion, $maker, $automatic);
         if ($note === null) {
             return [FixOutcome::Failed, null, $this->record($projectPath, $mrIid, $id, $sha, $verdict, ThreadOutcome::Failed, 'The proposal could not be posted.', $edits->completion, diff: $diff)];
         }
 
         return [
             FixOutcome::Proposed,
-            new ThreadResult(TriageStatus::Proposed, 'proposed a change to `' . implode('`, `', $changes->paths) . '`', true),
+            new ThreadResult(TriageStatus::Proposed, 'proposed a change to `' . implode('`, `', $changes->paths) . '`' . ($automatic ? ', to be pushed in the automatic round' : ''), !$automatic),
             $this->record($projectPath, $mrIid, $id, $sha, $verdict, ThreadOutcome::Proposed, $summary, $edits->completion, $note, $edits->editsJson, $diff),
         ];
+    }
+
+    /**
+     * Whether the push mode's automatic round will push this proposal without a 👍
+     *
+     * It will when the project is in push mode and the proposal is stored with its edits (what `PushRoundBatchService`
+     * takes) and fits the round's line cap on its own. Other fixes in the same round can still put it over the cap; the
+     * round then says so in the thread and the proposal waits for a 👍.
+     *
+     * @param string $projectPath The project path
+     * @param string $editsJson   The edits as stored
+     * @param int    $lines       The lines the proposal changes
+     *
+     * @return bool
+     */
+    private function automatic(string $projectPath, string $editsJson, int $lines): bool
+    {
+        if ($this->modes === null || $editsJson === '' || !$this->modes->allows($projectPath, ProjectMode::Push)) {
+            return false;
+        }
+
+        return $this->cap?->fits(1, $lines) ?? true;
     }
 
     /**

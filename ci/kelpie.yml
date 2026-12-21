@@ -21,7 +21,7 @@
 #   AI_REVIEW_MAX_LINES / AI_REVIEW_MAX_BYTES / AI_REVIEW_MAX_ROUNDS / AI_REVIEW_EXTRA_LABEL
 #   AI_REVIEW_MAX_TURNS    model calls per review, the last without tools (default 12)
 #   OPENROUTER_HTTP_TIMEOUT  seconds allowed for one model call (default 150)
-# Every variable, where it is set and who reads it: docs/install.md.
+# What a repository needs to install Kelpie: docs/install.md. Every review variable: docs/ai-review.md.
 
 variables:
   KELPIE_REVIEW_IMAGE: $CI_REGISTRY/ubixsys/ubixkelpie:dev

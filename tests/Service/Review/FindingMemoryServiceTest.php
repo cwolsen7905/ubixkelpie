@@ -121,6 +121,27 @@ final class FindingMemoryServiceTest extends UbixConcreteClassOrEnumTestCase imp
     }
 
     /**
+     * A summary another account wrote (the review token was replaced) keeps its rounds but is not edited;
+     * a later summary of this account's own is the one edited
+     *
+     * @return void
+     */
+    public function testSummaryByAnotherAccountIsNotEdited(): void
+    {
+        $old  = ['body' => "<!-- ai-review:summary round=2 sha=abc rounds=aaa,abc -->\nx", 'id' => 8, 'author' => ['id' => 36]];
+        $mine = ['body' => "<!-- ai-review:summary round=3 sha=def rounds=aaa,abc,def -->\nx", 'id' => 11, 'author' => ['id' => 49]];
+
+        $only = $this->service()->read(SettingsBuilder::make(), [['notes' => [$old]]], 49);
+        $this->assertSame([null, 2, 'abc', ['aaa', 'abc']], [$only->summaryNoteId, $only->summaryRound, $only->summarySha, $only->roundCommits]);
+
+        $both = $this->service()->read(SettingsBuilder::make(), [['notes' => [$old]], ['notes' => [$mine]]], 49);
+        $this->assertSame([11, 3, 'def'], [$both->summaryNoteId, $both->summaryRound, $both->summarySha]);
+
+        $same = $this->service()->read(SettingsBuilder::make(), [['notes' => [$old]]], 36);
+        $this->assertSame(8, $same->summaryNoteId);
+    }
+
+    /**
      * A finding matches an open thread by id, by file and title, and not otherwise
      *
      * @return void

@@ -60,7 +60,11 @@ final class FindingMemoryService
                     && preg_match('~round=(\d+) sha=([0-9a-f]+)~', $body, $m) === 1
                 ) {
                     $commits = preg_match('~ rounds=([0-9a-f,]+)~', $body, $r) === 1 ? array_values(array_diff(explode(',', $r[1]), [''])) : [];
-                    $summary = [$note['id'], (int) $m[1], $m[2], $commits];
+                    // Only the note's author may edit it: a summary another account wrote (the token was
+                    // replaced) keeps its rounds, but the next summary is posted, not edited, and a later
+                    // summary of this account's own still wins.
+                    $authorId = is_array($note['author'] ?? null) && is_int($note['author']['id'] ?? null) ? $note['author']['id'] : 0;
+                    $summary  = [$botId > 0 && $authorId > 0 && $authorId !== $botId ? null : $note['id'], (int) $m[1], $m[2], $commits];
                 }
             }
 

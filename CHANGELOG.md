@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A review after the token changes posts a new summary instead of failing.** Each round edits the merge request's
+  summary note, and GitLab lets only a note's author edit it. With the review token replaced (the group moved to
+  `KELPIE_GITLAB_TOKEN`, a new bot account), every merge request reviewed before would have been refused at its next
+  round and left UNREVIEWED. A summary written by another account now keeps its round count, and the next summary is
+  posted as a new note.
+
 - **One GitLab token name for the review, and an install page.** `kelpie-review` now reads `KELPIE_GITLAB_TOKEN`;
   the older `AI_REVIEW_GITLAB_TOKEN` is still read when the new one is unset, so nothing breaks on upgrade. New
   `docs/install.md` lists what a repository needs: two group variables, the include and, for the service features,
